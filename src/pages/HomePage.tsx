@@ -245,18 +245,18 @@ const HomePage: React.FC = () => {
         >
           {[
             {
-              href: "https://97fmnatal.com.br",
-              img: "https://97fmnatal.com.br/images/vitrine.png",
-              alt: "Rádio antiga",
-              title: "Sintonize Emoções",
-              text: "Cada estação é uma porta para novas descobertas. Explore músicas, histórias e culturas que atravessam o tempo e o país.",
-            },
-            {
               href: "https://otimafm.com.br/",
               img: "https://otimafm.com.br/uploads/u1788269431332a4a316.jpg",
               alt: "Música e Entretenimento",
               title: "Se tá na Ótima tá bom demais",
               text: "Músicas de qualidade sertanejas Brasileiras ",
+            },
+            {
+              href: "https://98fm.com.br/",
+              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQl-k6ypY_JWnL6PlgdaTgCIB2zXXXriQbMqL7K6L3uF81xg-j_xCfICkg1&s=10",
+              alt: "Música e som",
+              title: "So musica boa",
+              text: "Músicas de qualidade Brasileiras ",
             },
             {
               href: "https://apple.com.br",
@@ -271,20 +271,6 @@ const HomePage: React.FC = () => {
               alt: "Notícias e Informação",
               title: "A Rádio que da nóticia",
               text: "E notícia de tudo ao vivo 24 horas rádio Itatiaia.",
-            },
-            {
-              href: "https://www.radiojobs.com.br/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR8m49FdJcPIJfYUSEAUgPYdxlXTiPyaL24EnhYM7ppbQ&s=10",
-              alt: "Interatividade",
-              title: "A Rádio de qualidade",
-              text: "Muitas informações.",
-            },
-            {
-              href: "https://www.radiojobs.com.br/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTgQ2ruAEWg8BW9Cr722u-I7yNHmZhYfuQmPB-ffO4CkQ&s=10",
-              alt: "Informação",
-              title: "A Rádio de notícias",
-              text: "Uma das melhores radios brasileiras",
             },
           ].map((slide, index) => (
             <SwiperSlide key={index}>
