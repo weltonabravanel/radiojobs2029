@@ -274,7 +274,7 @@ const HomePage: React.FC = () => {
             },
                          {
               href: "https://www.radiojobs.com.br/",
-              img: "https://radiojobs.com.br/banner.jpeg",
+              img: "https://radiojobs.com.br/jobs.jpeg",
               alt: "Faça Sua Doação",
               title: "Ajude com apenas 10,00 Reais",
               text: "Toda ajuda e importante.",
