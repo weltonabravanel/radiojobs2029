@@ -245,7 +245,7 @@ const HomePage: React.FC = () => {
         >
           {[
             {
-              href: "https://otimafm.com.br/",
+                href: "https://otimafm.com.br/",
               img:  "https://radiojobs.com.br/otima.png",
               alt: "Música e Entretenimento",
               title: "Se tá na Ótima tá bom demais",
@@ -260,7 +260,7 @@ const HomePage: React.FC = () => {
             },
             {
               href: "https://apple.com.br",
-              img:  "htpps://radiojobs.com.br/jobs.png",
+              img:  "https://radiojobs.com.br/jobs.png",
               alt: "Música e tecnologia",
               title: "Onde a Tradição Encontra o Futuro",
               text: "A rádio brasileira se reinventa com tecnologia, mantendo viva a conexão entre voz, música e sentimento.",
@@ -281,7 +281,7 @@ const HomePage: React.FC = () => {
             },
              {
               href: "https://radiodisney.com.br/",
-              img: "https://radiojobs.com.br/camarote.png",
+              img: "https://radiojobs.com.br/disneycamarote.png",
               alt: " Música boa e divertidade",
               title: "músicas que você quer",
               text: "Notícias e novidades.",
@@ -300,9 +300,6 @@ const HomePage: React.FC = () => {
               title: "Só as Melhores internacionais",
               text: "102.7 KIIS FM.",
             },
-          
-            
-
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
