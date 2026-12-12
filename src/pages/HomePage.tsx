@@ -274,7 +274,7 @@ const HomePage: React.FC = () => {
             },          
              {
               href: "https://massa.com.br/fm/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSscWlEmgzypPBHzdfsWJjYOO--Gl4DTgori49yhhiIZUF6OXSlDuaIyrfD&s=10",
+              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_DOzkWSgJ_KWsaNuBIZ53f7z2VHprgeFImGnPM8SbWw&s=10",
               alt: "Muita musica boa",
               title: "Todas as músicas que você quer",
               text: "Notícias esportes e novidades.",
