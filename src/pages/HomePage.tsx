@@ -272,6 +272,14 @@ const HomePage: React.FC = () => {
               title: "A Rádio que da nóticia",
               text: "E notícia de tudo ao vivo 24 horas rádio Itatiaia.",
             },
+                         {
+              href: "https://www.radiojobs.com.br/",
+              img: "https://radiojobs.com.br/banner.jpeg",
+              alt: "Faça Sua Doação",
+              title: "Ajude com apenas 10,00 Reais",
+              text: "Toda ajuda e importante.",
+            },
+
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
