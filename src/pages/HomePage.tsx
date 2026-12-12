@@ -271,8 +271,22 @@ const HomePage: React.FC = () => {
               alt: "Notícias e Informação",
               title: "A Rádio que da nóticia",
               text: "E notícia de tudo ao vivo 24 horas rádio Itatiaia.",
+            },          
+             {
+              href: "https://massa.com.br/fm/",
+              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSscWlEmgzypPBHzdfsWJjYOO--Gl4DTgori49yhhiIZUF6OXSlDuaIyrfD&s=10",
+              alt: "Muita musica boa",
+              title: "Todas as músicas que você quer",
+              text: "Notícias esportes e novidades.",
             },
-                         {
+             {
+              href: "https://radiodisney.com.br/",
+              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYS-Eq3qJwsbp8euwO4sNdXxagWwRtV2tq00q78TE9gqudyy8QzItiFU8&s=10",
+              alt: " Música boa e divertidade",
+              title: "músicas que você quer",
+              text: "Notícias e novidades.",
+            }
+           {             
               href: "https://www.radiojobs.com.br/",
               img: "https://radiojobs.com.br/jobs.jpeg",
               alt: "Faça Sua Doação",
