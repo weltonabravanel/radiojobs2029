@@ -246,42 +246,42 @@ const HomePage: React.FC = () => {
           {[
             {
               href: "https://otimafm.com.br/",
-              img: "https://otimafm.com.br/uploads/u1788269431332a4a316.jpg",
+              img:  "https://radiojobs.com.br/otima.png",
               alt: "Música e Entretenimento",
               title: "Se tá na Ótima tá bom demais",
               text: "Músicas de qualidade sertanejas Brasileiras ",
             },
             {
               href: "https://98fm.com.br/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQl-k6ypY_JWnL6PlgdaTgCIB2zXXXriQbMqL7K6L3uF81xg-j_xCfICkg1&s=10",
+              img: "https://radiojobs.com.br/98.png",
               alt: "Música e som",
               title: "So musica boa",
               text: "Músicas de qualidade Brasileiras ",
             },
             {
               href: "https://apple.com.br",
-              img: "https://thinkmarketingmagazine.com/wp-content/uploads/2013/06/steve-jobs.jpg",
+              img:  "htpps://radiojobs.com.br/jobs.png",
               alt: "Música e tecnologia",
               title: "Onde a Tradição Encontra o Futuro",
               text: "A rádio brasileira se reinventa com tecnologia, mantendo viva a conexão entre voz, música e sentimento.",
             },
              {
               href: "https://www.itatiaia.com.br/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSscWlEmgzypPBHzdfsWJjYOO--Gl4DTgori49yhhiIZUF6OXSlDuaIyrfD&s=10",
+              img: "https://radiojobs.com.br/itatiaia2026.png",
               alt: "Notícias e Informação",
               title: "A Rádio que da nóticia",
               text: "E notícia de tudo ao vivo 24 horas rádio Itatiaia.",
             },          
              {
               href: "https://massa.com.br/fm/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_DOzkWSgJ_KWsaNuBIZ53f7z2VHprgeFImGnPM8SbWw&s=10",
+              img: "https://radiojobs.com.br/massafm.png",
               alt: "Muita musica boa",
               title: "Todas as músicas que você quer",
               text: "Notícias esportes e novidades.",
             },
              {
               href: "https://radiodisney.com.br/",
-              img: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYS-Eq3qJwsbp8euwO4sNdXxagWwRtV2tq00q78TE9gqudyy8QzItiFU8&s=10",
+              img: "https://radiojobs.com.br/camarote.png",
               alt: " Música boa e divertidade",
               title: "músicas que você quer",
               text: "Notícias e novidades.",
@@ -293,6 +293,15 @@ const HomePage: React.FC = () => {
               title: "Ajude com apenas 10,00 Reais",
               text: "Toda ajuda e importante.",
             },
+            {           
+              href: "https://kiisfm.iheart.com/",
+              img: "https://radiojobs.com.br/kissfm.png",
+              alt: "Músicas Internacionais",
+              title: "Só as Melhores internacionais",
+              text: "102.7 KIIS FM.",
+            },
+          
+            
 
           ].map((slide, index) => (
             <SwiperSlide key={index}>
