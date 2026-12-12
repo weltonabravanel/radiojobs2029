@@ -285,8 +285,8 @@ const HomePage: React.FC = () => {
               alt: " Música boa e divertidade",
               title: "músicas que você quer",
               text: "Notícias e novidades.",
-            }
-           {             
+            },
+            {           
               href: "https://www.radiojobs.com.br/",
               img: "https://radiojobs.com.br/jobs.jpeg",
               alt: "Faça Sua Doação",
