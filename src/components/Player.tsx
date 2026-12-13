@@ -113,9 +113,9 @@ const Player: React.FC = () => {
   const getCommercialInfo = (url: string) => {
     const fileName = url.split('/').pop() || '';
     return commercialData[fileName] || {
-      title: 'Publicidade',
-      advertiser: 'Parceiro',
-      image: 'https://images.pexels.com/photos/1763075/pexels-photo-1763075.jpeg?auto=compress&cs=tinysrgb&w=300&h=300&fit=crop'
+      title: 'Somente 10,00 Reais',
+      advertiser: 'Aproveite e faça sua doação',
+      image: 'https://radiojobs.com.br/qr2.png?auto=compress&cs=tinysrgb&w=300&h=300&fit=crop'
     };
   };
 
