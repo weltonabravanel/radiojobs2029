@@ -11,20 +11,8 @@ interface RadioPlayerProps {
 }
 
 const commercials = [
-  'https://radiojobs.com.br/claroprezao.mp3',
-  'https://radiojobs.com.br/mercadolivre.mp3',
-  'https://radiojobs.com.br/vacina.mp3',
-  'https://radiojobs.com.br/trivago.mp3',
-  'https://radiojobs.com.br/mercadolivre19reais.mp3',
-  'https://radiojobs.com.br/caixa.mp3',
-  'https://radiojobs.com.br/timblack.mp3',
-  'https://radiojobs.com.br/pagbank.mp3',
-  'https://radiojobs.com.br/bradesco.mp3',
-  'https://radiojobs.com.br/claro.mp3',
-  'https://radiojobs.com.br/sky.mp3',
-  'https://radiojobs.com.br/itau.mp3',
-  'https://radiojobs.com.br/google.mp3',
-  'https://radiojobs.com.br/google2.mp3',
+  'https://radiojobs.com.br/banner50reais.mp3',
+  'https://radiojobs.com.br/jobs2026.mp3',
   'https://radiojobs.com.br/google3.mp3'
 ];
 

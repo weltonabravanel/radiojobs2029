@@ -59,21 +59,10 @@ const Player: React.FC = () => {
   const SITE_URL = "https://radiojobs.com.br";
 
   const commercialUrls = [
-    'https://projetoradios.vercel.app/claroprezao.mp3',
-    'https://projetoradios.vercel.app/mercadolivre19reais.mp3',
-    'https://projetoradios.vercel.app/caixa.mp3',
-    'https://projetoradios.vercel.app/timblack.mp3',
-    'https://projetoradios.vercel.app/mercadolivre.mp3',
-    'https://projetoradios.vercel.app/vacina.mp3',
-    'https://projetoradios.vercel.app/trivago.mp3',
-    'https://projetoradios.vercel.app/pagbank.mp3',
-    'https://projetoradios.vercel.app/bradesco.mp3',
-    'https://projetoradios.vercel.app/claro.mp3',
-    'https://projetoradios.vercel.app/sky.mp3',
-    'https://projetoradios.vercel.app/itau.mp3',
-    'https://projetoradios.vercel.app/google.mp3',
-    'https://projetoradios.vercel.app/google2.mp3',
-    'https://projetoradios.vercel.app/google3.mp3'
+    'https://radiojobs.com.br/banner50reais.mp3',
+    'https://radiojobs.com.br/jobs2026.mp3',
+    'https://radiojobs.com.br/google3.mp3'
+    
   ];
 
   const audioRef = useRef<HTMLAudioElement>(null);
