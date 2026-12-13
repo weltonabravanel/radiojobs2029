@@ -13,6 +13,7 @@ interface RadioPlayerProps {
 const commercials = [
   'https://radiojobs.com.br/banner50reais.mp3',
   'https://radiojobs.com.br/jobs2026.mp3',
+  'https://radiojobs.com.br/jobssom.mp3'
   'https://radiojobs.com.br/google3.mp3'
 ];
 
