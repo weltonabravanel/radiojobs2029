@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Radio,
@@ -13,7 +13,10 @@ import {
   Music,
   MapPin,
   Play,
+  Pause,
   Volume2,
+  VolumeX,
+  Loader2,
 } from 'lucide-react';
 import StationList from '../components/StationList';
 import { useRadio } from '../contexts/RadioContext';
@@ -139,7 +142,27 @@ const FALLBACK_RADIO_LOGO = 'https://img.radios.com.br/radio/lg/radio13388_17570
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { recentlyPlayed, playStation } = useRadio() as any;
+  const radioContext = useRadio() as any;
+  const {
+    recentlyPlayed = [],
+    playStation,
+    currentStation,
+    isPlaying: contextIsPlaying,
+    togglePlay,
+  } = radioContext || {};
+
+  // States do player integrado / fallback direto para garantir reprodução imediata
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [localActiveStation, setLocalActiveStation] = useState<RadioStation | null>(null);
+  const [localIsPlaying, setLocalIsPlaying] = useState(false);
+  const [localIsBuffering, setLocalIsBuffering] = useState(false);
+  const [localVolume, setLocalVolume] = useState(0.85);
+  const [localMuted, setLocalMuted] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  // Rádio ativa efetiva (prioriza o RadioContext se existir, senão usa o player local embutido)
+  const activeStation: RadioStation | null = currentStation || localActiveStation;
+  const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
 
   // States principais
   const [popularStations, setPopularStations] = useState<RadioStation[]>([]);
@@ -175,12 +198,27 @@ const HomePage: React.FC = () => {
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
 
+  // Controla volume/mute no elemento <audio> de fallback
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = localMuted ? 0 : localVolume;
+    }
+  }, [localVolume, localMuted]);
+
+  // Para o áudio local caso o RadioContext assuma uma estação externa
+  useEffect(() => {
+    if (currentStation && audioRef.current) {
+      audioRef.current.pause();
+      setLocalActiveStation(null);
+      setLocalIsPlaying(false);
+    }
+  }, [currentStation]);
+
   // Busca as rádios ao vivo diretamente dos mirrors do Radio Browser (de2 -> de1 -> fi1)
   const fetchLiveRadioBrowserPool = useCallback(async () => {
     setLoadingPlayingNow(true);
     const endpoint = '/stations/search?countrycode=BR&limit=60&order=clicktrend&reverse=true&hidebroken=true';
 
-    // Embaralha levemente a ordem inicial entre de2, de1 e fi1 para balancear carga
     const mirrors = [...RADIO_BROWSER_MIRRORS].sort(() => Math.random() - 0.5);
 
     for (const baseUrl of mirrors) {
@@ -272,14 +310,84 @@ const HomePage: React.FC = () => {
     }
   };
 
-  // Toca diretamente a rádio retornada pela API Radio Browser
-  const handlePlayNowClick = (station: RadioStation) => {
-    if (typeof playStation === 'function') {
-      playStation(station);
-    } else {
-      handleTagClick(station.name.trim());
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Inicia ou alterna Play/Pause no player local HTML5
+  const playWithLocalPlayer = async (station: RadioStation) => {
+    const streamUrl = station.url_resolved || station.url;
+    if (!streamUrl || !audioRef.current) return;
+
+    setAudioError(null);
+
+    // Se clicou na mesma rádio que já está carregada localmente, alterna play/pause
+    if (localActiveStation?.stationuuid === station.stationuuid) {
+      if (localIsPlaying) {
+        audioRef.current.pause();
+        setLocalIsPlaying(false);
+      } else {
+        try {
+          setLocalIsBuffering(true);
+          await audioRef.current.play();
+          setLocalIsPlaying(true);
+        } catch (err) {
+          console.error('Erro ao retomar rádio:', err);
+          setAudioError('Não foi possível retomar esta transmissão.');
+        } finally {
+          setLocalIsBuffering(false);
+        }
+      }
+      return;
     }
+
+    // Nova rádio selecionada
+    setLocalActiveStation(station);
+    setLocalIsBuffering(true);
+    setLocalIsPlaying(false);
+
+    try {
+      audioRef.current.pause();
+      audioRef.current.src = streamUrl;
+      audioRef.current.load();
+      await audioRef.current.play();
+      setLocalIsPlaying(true);
+    } catch (err) {
+      console.error('Erro ao reproduzir stream:', err);
+      setLocalIsPlaying(false);
+      setAudioError('Stream indisponível ou bloqueado pelo navegador. Tente outra rádio.');
+    } finally {
+      setLocalIsBuffering(false);
+    }
+  };
+
+  // Aciona o player oficial do projeto (RadioContext) e garante reprodução imediata
+  const handlePlayNowClick = async (station: RadioStation, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+
+    const isSameInContext = currentStation?.stationuuid === station.stationuuid;
+
+    // 1. Se a rádio já está no RadioContext e existe togglePlay, alterna Play/Pause
+    if (isSameInContext && typeof togglePlay === 'function') {
+      togglePlay();
+      return;
+    }
+
+    // 2. Aciona o playStation do RadioContext (player global da aplicação)
+    if (typeof playStation === 'function') {
+      try {
+        await playStation(station);
+        // Se o RadioContext não tiver element de áudio ativo ou não atualizar currentStation, ativa o player embutido
+        setTimeout(() => {
+          const hasGlobalAudio = document.querySelector('audio:not(#home-fallback-audio)');
+          if (!hasGlobalAudio) {
+            playWithLocalPlayer(station);
+          }
+        }, 150);
+        return;
+      } catch (err) {
+        console.warn('Fallback para player integrado:', err);
+      }
+    }
+
+    // 3. Fallback direto no player HTML5 embutido
+    await playWithLocalPlayer(station);
   };
 
   // Formata o subtítulo (tags/estilo) vindo da API Radio Browser
@@ -428,8 +536,26 @@ const HomePage: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex flex-col pb-20">
-      {/* 1. TAGS SUGESTIVAS DE RÁDIOS (Somente nomes das rádios) */}
+    <div className="flex flex-col pb-24">
+      {/* Elemento de áudio embutido para garantir reprodução imediata */}
+      <audio
+        id="home-fallback-audio"
+        ref={audioRef}
+        preload="none"
+        onPlaying={() => {
+          setLocalIsPlaying(true);
+          setLocalIsBuffering(false);
+        }}
+        onPause={() => setLocalIsPlaying(false)}
+        onWaiting={() => setLocalIsBuffering(true)}
+        onError={() => {
+          setLocalIsPlaying(false);
+          setLocalIsBuffering(false);
+          setAudioError('Falha ao conectar ao sinal desta rádio. Tente outra emissora.');
+        }}
+      />
+
+      {/* 1. TAGS SUGESTIVAS DE RÁDIOS */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-2 md:mb-6 relative z-30 -mt-10 md:-mt-20">
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-2">
           {SUGGESTED_TAGS.map((tag, index) => {
@@ -577,7 +703,6 @@ const HomePage: React.FC = () => {
 
       {/* 4. STORIES DE RÁDIOS */}
       <section className="px-2 mt-8 mb-8 relative z-20">
-        {/* Container Desktop */}
         <div className="hidden md:flex gap-3 md:gap-5 overflow-hidden justify-center">
           {stories.map((station, idx) => (
             <a
@@ -598,7 +723,6 @@ const HomePage: React.FC = () => {
           ))}
         </div>
 
-        {/* Container Mobile (Scrollable) */}
         <div className="md:hidden flex gap-3 overflow-x-auto scrollbar-hide pb-4 snap-x">
           {stories.map((station, idx) => (
             <a
@@ -641,7 +765,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS (API Radio Browser - 8 por vez / 25s) */}
+      {/* SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS (PLAYER INTEGRADO AO CLICAR)        */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -661,11 +785,20 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Emissoras brasileiras transmitindo ao vivo neste momento
+                Clique no botão Play de qualquer emissora para ouvir ao vivo agora
               </p>
             </div>
           </div>
         </div>
+
+        {audioError && (
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs md:text-sm flex items-center justify-between">
+            <span>{audioError}</span>
+            <button onClick={() => setAudioError(null)} className="text-amber-700 hover:text-amber-950 ml-3">
+              <X size={16} />
+            </button>
+          </div>
+        )}
 
         {loadingPlayingNow ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
@@ -689,46 +822,99 @@ const HomePage: React.FC = () => {
               isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'
             }`}
           >
-            {playingNowList.map((station) => (
-              <div
-                key={station.stationuuid}
-                onClick={() => handlePlayNowClick(station)}
-                className="group bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400 transition-all duration-300 cursor-pointer flex items-center gap-3.5"
-              >
-                <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
-                  <img
-                    src={station.favicon || FALLBACK_RADIO_LOGO}
-                    alt={station.name}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
-                    }}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <Play className="w-6 h-6 text-white fill-white" />
-                  </div>
-                </div>
+            {playingNowList.map((station) => {
+              const isSelected = activeStation?.stationuuid === station.stationuuid;
+              const isStationPlaying = isSelected && isAudioPlaying;
+              const isStationBuffering =
+                localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-0.5">
-                    <span className="text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
-                      {station.state || 'Brasil'}
-                    </span>
-                    <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                      {station.bitrate ? `${station.bitrate} kbps` : 'Ao vivo'}
-                    </span>
+              return (
+                <div
+                  key={station.stationuuid}
+                  onClick={(e) => handlePlayNowClick(station, e)}
+                  className={`group rounded-2xl p-3.5 border transition-all duration-300 cursor-pointer flex items-center gap-3.5 ${
+                    isSelected
+                      ? 'bg-green-50/70 border-green-500 ring-2 ring-green-400/50 shadow-md'
+                      : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
+                  }`}
+                >
+                  {/* Capa + Overlay Play */}
+                  <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
+                    <img
+                      src={station.favicon || FALLBACK_RADIO_LOGO}
+                      alt={station.name}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                    />
+                    <div
+                      className={`absolute inset-0 transition-opacity flex items-center justify-center ${
+                        isSelected
+                          ? 'bg-green-900/55 opacity-100'
+                          : 'bg-black/45 opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      {isStationBuffering ? (
+                        <Loader2 className="w-6 h-6 text-white animate-spin" />
+                      ) : isStationPlaying ? (
+                        <Pause className="w-6 h-6 text-white fill-white" />
+                      ) : (
+                        <Play className="w-6 h-6 text-white fill-white ml-0.5" />
+                      )}
+                    </div>
                   </div>
-                  <h3 className="text-sm font-bold text-gray-900 truncate group-hover:text-green-700 transition-colors">
-                    {station.name.trim()}
-                  </h3>
-                  <p className="text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
-                    <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
-                    {formatStationSubtitle(station)}
-                  </p>
+
+                  {/* Informações da Rádio */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                      <span className="text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                        {station.state || 'Brasil'}
+                      </span>
+                      <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                        {isStationPlaying
+                          ? 'Ouvindo'
+                          : station.bitrate
+                          ? `${station.bitrate} kbps`
+                          : 'Ao vivo'}
+                      </span>
+                    </div>
+                    <h3
+                      className={`text-sm font-bold truncate transition-colors ${
+                        isSelected ? 'text-green-800' : 'text-gray-900 group-hover:text-green-700'
+                      }`}
+                    >
+                      {station.name.trim()}
+                    </h3>
+                    <p className="text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
+                      <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
+                      {formatStationSubtitle(station)}
+                    </p>
+                  </div>
+
+                  {/* Botão Dedicado de Play/Pause do Player */}
+                  <button
+                    type="button"
+                    aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
+                    onClick={(e) => handlePlayNowClick(station, e)}
+                    className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all shadow-sm active:scale-90 ${
+                      isStationPlaying
+                        ? 'bg-green-600 text-white hover:bg-green-700'
+                        : 'bg-green-100 text-green-700 group-hover:bg-green-600 group-hover:text-white'
+                    }`}
+                  >
+                    {isStationBuffering ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : isStationPlaying ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -759,7 +945,6 @@ const HomePage: React.FC = () => {
           )}
         </div>
 
-        {/* Grade de Cards de Gênero */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
           {GENRES_DATA.map((genre) => {
             const isSelected = selectedGenre?.tag === genre.tag;
@@ -811,7 +996,6 @@ const HomePage: React.FC = () => {
           })}
         </div>
 
-        {/* Resultado dinâmico ao clicar em um gênero */}
         {selectedGenre && (
           <div className="mt-6 bg-white rounded-2xl p-4 md:p-6 border border-green-200 shadow-md animate-fade-in">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
@@ -853,7 +1037,6 @@ const HomePage: React.FC = () => {
               </p>
             </div>
 
-            {/* Campo de busca rápida de estado */}
             <div className="relative w-full md:w-72">
               <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -874,7 +1057,6 @@ const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Grid dos 27 Estados (UF + Nome) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5">
             {filteredStates.map((st) => {
               const isSelected = selectedState?.uf === st.uf;
@@ -917,7 +1099,6 @@ const HomePage: React.FC = () => {
             </p>
           )}
 
-          {/* Resultado dinâmico das rádios do estado selecionado */}
           {selectedState && (
             <div className="mt-6 pt-6 border-t border-gray-100 animate-fade-in">
               <div className="flex items-center justify-between mb-4 bg-green-50 p-3.5 rounded-xl border border-green-100">
@@ -1019,6 +1200,96 @@ const HomePage: React.FC = () => {
             emptyMessage="Nenhuma estação recente."
           />
         </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MINI PLAYER FIXO DE FALLBACK (Exibido quando o player embutido toca)  */}
+      {/* ===================================================================== */}
+      {localActiveStation && (
+        <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
+          <div className="max-w-[1515px] mx-auto px-4 py-3 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={localActiveStation.favicon || FALLBACK_RADIO_LOGO}
+                alt={localActiveStation.name}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                }}
+                className="w-11 h-11 rounded-xl object-cover border border-gray-700 flex-shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-600/20 text-green-400 border border-green-500/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-ping" />
+                    Ao vivo
+                  </span>
+                  {localActiveStation.state && (
+                    <span className="text-xs text-gray-400 truncate">{localActiveStation.state}</span>
+                  )}
+                </div>
+                <h4 className="text-sm md:text-base font-bold truncate text-white mt-0.5">
+                  {localActiveStation.name.trim()}
+                </h4>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 md:gap-5">
+              {/* Controle de Volume */}
+              <div className="hidden sm:flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLocalMuted(!localMuted)}
+                  className="text-gray-300 hover:text-white transition"
+                  aria-label="Mutar ou desmutar"
+                >
+                  {localMuted || localVolume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={localMuted ? 0 : localVolume}
+                  onChange={(e) => {
+                    setLocalMuted(false);
+                    setLocalVolume(parseFloat(e.target.value));
+                  }}
+                  className="w-20 accent-green-500 cursor-pointer"
+                />
+              </div>
+
+              {/* Botão Play/Pause */}
+              <button
+                type="button"
+                onClick={() => playWithLocalPlayer(localActiveStation)}
+                className="w-11 h-11 rounded-full bg-green-600 hover:bg-green-500 text-white flex items-center justify-center shadow-lg transition active:scale-95"
+                aria-label={localIsPlaying ? 'Pausar rádio' : 'Tocar rádio'}
+              >
+                {localIsBuffering ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : localIsPlaying ? (
+                  <Pause className="w-5 h-5 fill-white" />
+                ) : (
+                  <Play className="w-5 h-5 fill-white ml-0.5" />
+                )}
+              </button>
+
+              {/* Fechar Player */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (audioRef.current) audioRef.current.pause();
+                  setLocalActiveStation(null);
+                  setLocalIsPlaying(false);
+                }}
+                className="p-2 text-gray-400 hover:text-white transition"
+                aria-label="Fechar player"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
