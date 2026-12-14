@@ -47,7 +47,7 @@ const STORIES_DATA = [
   { name: 'Rádio Metropolitana', logo: 'https://img.radios.com.br/radio/lg/radio13900_1665067845.png', url: 'http://www.metropolitanafm.com.br/' },
   { name: 'Rádio Bom Sucesso', logo: 'https://img.radios.com.br/radio/md/radio10473_1574106832.jpg', url: 'https://radiobomsucesso.com.br/' },
   { name: 'Rádio Itatiaia', logo: 'https://img.radios.com.br/radio/lg/radio14_1646746883.jpeg', url: 'https://www.itatiaia.com.br/' },
-  { name: 'Rádio Canção Nova', logo: 'https://img.radios.com.br/radio/lg/radio11125_1568051795.png', url:'https://radio.cancaonova.com/' },
+  { name: 'Rádio Canção Nova', logo: 'https://img.radios.com.br/radio/lg/radio11125_1568051795.png', url: 'https://radio.cancaonova.com/' },
   { name: 'Rádio Inconfidência', logo: 'https://img.radios.com.br/radio/lg/radio139_1488725850.jpg', url: 'https://www.inconfidencia.com.br/' },
   { name: 'Rádio Jornal', logo: 'https://img.radios.com.br/radio/lg/radio13488_1558098324.jpg', url: 'https://radiojornal.com.br/' },
   { name: 'Rádio Gaúcha', logo: 'https://img.radios.com.br/radio/md/radio13176_1628168105.png', url: 'https://gauchazh.clicrbs.com.br/' },
@@ -59,10 +59,10 @@ const STORIES_DATA = [
   { name: 'Rádio Nativa', logo: 'https://img.radios.com.br/radio/lg/radio14040_1677589865.png', url: 'https://www.band.com.br/radios/nativa/sao-paulo' },
   { name: 'Rádio Kboing', logo: 'https://img.radios.com.br/radio/lg/radio29604_1653915617.jpg', url: ' https://www.kboingfm.com.br' },
   { name: 'Rádio Melodia', logo: 'https://img.radios.com.br/radio/lg/radio13848_1439401456.jpg', url: 'http://www.melodia.com.br/' },
-  { name: 'Web Vintage Radio', logo: 'https://img.radios.com.br/radio/lg/radio61905_1558962314.jpg', url: 'https://www.sistemavintage.com/'},
+  { name: 'Web Vintage Radio', logo: 'https://img.radios.com.br/radio/lg/radio61905_1558962314.jpg', url: 'https://www.sistemavintage.com/' },
 ];
 
-// Lista de Nomes para busca (Tags Sugestivas) + 8 novas rádios
+// Lista de Nomes para busca (Tags Sugestivas)
 const SUGGESTED_TAGS = [
   'Jovem Pan',
   'Antena 1',
@@ -81,7 +81,7 @@ const SUGGESTED_TAGS = [
   'Rádio Globo',
 ];
 
-// Dados para a seção "Tocando agora nas rádios" (Estilo feed ao vivo)
+// Pool ampliado com 52 rádios para a seção "Tocando agora nas rádios" (Rotação automática a cada 25s exibindo 8 por vez)
 const PLAYING_NOW_DATA = [
   {
     id: 1,
@@ -99,7 +99,7 @@ const PLAYING_NOW_DATA = [
     stationName: 'Jovem Pan FM 100.9',
     searchQuery: 'Jovem Pan',
     logo: 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg',
-    timeAgo: 'Há 1 min',
+    timeAgo: 'Agora mesmo',
   },
   {
     id: 3,
@@ -108,7 +108,7 @@ const PLAYING_NOW_DATA = [
     stationName: 'Antena 1 94.7 FM',
     searchQuery: 'Antena 1',
     logo: 'https://img.radios.com.br/radio/xl/radio9505_1574106966.jpg',
-    timeAgo: 'Há 2 min',
+    timeAgo: 'Há 1 min',
   },
   {
     id: 4,
@@ -117,7 +117,7 @@ const PLAYING_NOW_DATA = [
     stationName: '89 FM A Rádio Rock',
     searchQuery: '89',
     logo: 'https://kissfm.com.br/wp-content/uploads/2024/08/Madrugada_Kiss.png',
-    timeAgo: 'Há 2 min',
+    timeAgo: 'Há 1 min',
   },
   {
     id: 5,
@@ -126,7 +126,7 @@ const PLAYING_NOW_DATA = [
     stationName: 'Liberdade FM 92.9',
     searchQuery: 'Liberdade',
     logo: 'https://img.radios.com.br/radio/md/radio13590_1661519400.jpeg',
-    timeAgo: 'Há 3 min',
+    timeAgo: 'Há 2 min',
   },
   {
     id: 6,
@@ -135,7 +135,7 @@ const PLAYING_NOW_DATA = [
     stationName: 'Massa FM 92.9',
     searchQuery: 'Massa',
     logo: 'https://radioamantes.com/wp-content/uploads/2019/09/massa-fm.jpg',
-    timeAgo: 'Há 4 min',
+    timeAgo: 'Há 2 min',
   },
   {
     id: 7,
@@ -144,7 +144,7 @@ const PLAYING_NOW_DATA = [
     stationName: 'Mix FM 106.3',
     searchQuery: 'Mix',
     logo: 'https://img.radios.com.br/radio/lg/radio13900_1665067845.png',
-    timeAgo: 'Há 4 min',
+    timeAgo: 'Há 3 min',
   },
   {
     id: 8,
@@ -153,11 +153,407 @@ const PLAYING_NOW_DATA = [
     stationName: 'NovaBrasil FM 89.7',
     searchQuery: 'Nova Brasil',
     logo: 'https://img.radios.com.br/radio/lg/radio139_1488725850.jpg',
-    timeAgo: 'Há 5 min',
+    timeAgo: 'Há 3 min',
+  },
+  {
+    id: 9,
+    song: 'As It Was',
+    artist: 'Harry Styles',
+    stationName: 'Metropolitana FM 98.5',
+    searchQuery: 'Metropolitana',
+    logo: 'https://img.radios.com.br/radio/lg/radio13900_1665067845.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 10,
+    song: 'Cheia de Manias',
+    artist: 'Raça Negra',
+    stationName: 'FM O Dia 100.5',
+    searchQuery: 'FM O Dia',
+    logo: 'https://img.radios.com.br/radio/lg/radio229211_1706128532.jpeg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 11,
+    song: 'Jornal da Itatiaia',
+    artist: 'Notícias & Esportes ao Vivo',
+    stationName: 'Rádio Itatiaia 95.7',
+    searchQuery: 'Itatiaia',
+    logo: 'https://img.radios.com.br/radio/lg/radio14_1646746883.jpeg',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 12,
+    song: 'Espresso',
+    artist: 'Sabrina Carpenter',
+    stationName: 'BH FM 102.1',
+    searchQuery: 'BH FM',
+    logo: 'https://play-lh.googleusercontent.com/NtWriUQSnawi2s9DD9wvujyeFgYbVsn9buq_8VomcBSgIDR0iP2XPT-SuM7JynSW-c0',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 13,
+    song: 'Enter Sandman',
+    artist: 'Metallica',
+    stationName: 'Kiss FM 92.5',
+    searchQuery: 'Kiss FM',
+    logo: 'https://kissfm.com.br/wp-content/uploads/2024/08/Madrugada_Kiss.png',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 14,
+    song: 'Dormi na Praça',
+    artist: 'Bruno & Marrone',
+    stationName: 'Clube FM 105.5',
+    searchQuery: 'Clube FM',
+    logo: 'https://yt3.googleusercontent.com/gAgCvOpnliRNhl7zfEVESJTnHt6ucQjxJDG7R-OAE78R6wz1IGbTEiln6gp4HpBdVU1S8EIAduc=s900-c-k-c0x00ffffff-no-rj',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 15,
+    song: 'Deixa Tudo Como Tá',
+    artist: 'Thiaguinho',
+    stationName: 'Band FM 96.1',
+    searchQuery: 'Band FM',
+    logo: 'https://img.radios.com.br/radio/lg/radio10358_1526480428.jpg',
+    timeAgo: 'Há 3 min',
+  },
+  {
+    id: 16,
+    song: 'Die With A Smile',
+    artist: 'Lady Gaga & Bruno Mars',
+    stationName: 'Transamérica 100.1',
+    searchQuery: 'Transamérica',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/3/32/Rede_Transam%C3%A9rica_logo.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 17,
+    song: 'Jornal da CBN',
+    artist: 'Informação e Análise ao Vivo',
+    stationName: 'CBN 90.5 FM',
+    searchQuery: 'CBN',
+    logo: 'https://s3.glbimg.com/v1/AUTH_3ec28e89a5754c7b937cbc7ade6b1ace/assets/common/cbn-1024x1024.svg',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 18,
+    song: 'BandNews No Meio do Dia',
+    artist: 'Notícias em Tempo Real',
+    stationName: 'BandNews FM 96.9',
+    searchQuery: 'BandNews',
+    logo: 'https://img.band.com.br/image/2025/03/28/lofo-ao-vivo-bandnews-91316_300x300.png',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 19,
+    song: 'Show do Antônio Carlos',
+    artist: 'Variedades & Jornalismo',
+    stationName: 'Super Rádio Tupi 96.5',
+    searchQuery: 'Tupi',
+    logo: 'https://img.radios.com.br/radio/lg/radio14215_1732190432.png',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 20,
+    song: 'Sala de Redação',
+    artist: 'Debate Esportivo & Notícias',
+    stationName: 'Rádio Gaúcha 93.7',
+    searchQuery: 'Gaúcha',
+    logo: 'https://img.radios.com.br/radio/md/radio13176_1628168105.png',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 21,
+    song: 'Nosso Santo Bateu',
+    artist: 'Matheus & Kauan',
+    stationName: 'Ótima FM 90.3',
+    searchQuery: 'Ótima',
+    logo: 'https://img.radios.com.br/radio/lg/radio27258_1646778302.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 22,
+    song: 'Fio de Cabelo',
+    artist: 'Chitãozinho & Xororó',
+    stationName: 'Top FM 104.1',
+    searchQuery: 'Top FM',
+    logo: 'https://upload.wikimedia.org/wikipedia/pt/thumb/1/10/Logotipo_da_Top_FM.png/250px-Logotipo_da_Top_FM.png',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 23,
+    song: 'Porque Ele Vive',
+    artist: 'Harpa Cristã',
+    stationName: 'Rádio Melodia 97.5',
+    searchQuery: 'Melodia',
+    logo: 'https://img.radios.com.br/radio/lg/radio13848_1439401456.jpg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 24,
+    song: 'Bondade de Deus',
+    artist: 'Isaías Saad',
+    stationName: 'Feliz FM 92.9',
+    searchQuery: 'Feliz FM',
+    logo: 'https://tudoradio.com/img/uploads/radios/63ad97b8191c6.png',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 25,
+    song: 'Sonda-me, Usa-me',
+    artist: 'Aline Barros',
+    stationName: 'Rádio Canção Nova',
+    searchQuery: 'Canção Nova',
+    logo: 'https://img.radios.com.br/radio/lg/radio11125_1568051795.png',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 26,
+    song: 'Levitating',
+    artist: 'Dua Lipa',
+    stationName: 'Rádio Globo 98.1',
+    searchQuery: 'Rádio Globo',
+    logo: 'https://img.radios.com.br/radio/md/radio8817_1676300226.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 27,
+    song: 'Every Breath You Take',
+    artist: 'The Police',
+    stationName: 'Alpha FM 101.7',
+    searchQuery: 'Alpha FM',
+    logo: 'https://img.radios.com.br/radio/xl/radio9505_1574106966.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 28,
+    song: 'Titanium',
+    artist: 'David Guetta ft. Sia',
+    stationName: 'Energia 97 FM',
+    searchQuery: 'Energia 97',
+    logo: 'https://img.radios.com.br/radio/lg/radio29604_1653915617.jpg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 29,
+    song: 'Anti-Hero',
+    artist: 'Taylor Swift',
+    stationName: 'Rádio Disney 91.3',
+    searchQuery: 'Disney',
+    logo: 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 30,
+    song: 'Cruel Summer',
+    artist: 'Taylor Swift',
+    stationName: 'KIIS FM 102.7',
+    searchQuery: 'KIIS',
+    logo: 'https://img.radios.com.br/radio/xl/radio72023_1702994214.jpeg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 31,
+    song: 'Birds of a Feather',
+    artist: 'Billie Eilish',
+    stationName: 'Rádio Kboing FM',
+    searchQuery: 'Kboing',
+    logo: 'https://img.radios.com.br/radio/lg/radio29604_1653915617.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 32,
+    song: 'Hotel California',
+    artist: 'Eagles',
+    stationName: 'Web Vintage Radio',
+    searchQuery: 'Vintage',
+    logo: 'https://img.radios.com.br/radio/lg/radio61905_1558962314.jpg',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 33,
+    song: 'Notícias do Nordeste',
+    artist: 'Jornalismo ao Vivo',
+    stationName: 'Rádio Jornal 90.3',
+    searchQuery: 'Rádio Jornal',
+    logo: 'https://img.radios.com.br/radio/lg/radio13488_1558098324.jpg',
+    timeAgo: 'Ao vivo',
+  },
+  {
+    id: 34,
+    song: 'Clube da Esquina Nº 2',
+    artist: 'Milton Nascimento & Lô Borges',
+    stationName: 'Rádio Inconfidência',
+    searchQuery: 'Inconfidência',
+    logo: 'https://img.radios.com.br/radio/lg/radio139_1488725850.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 35,
+    song: 'Propaganda',
+    artist: 'Jorge & Mateus',
+    stationName: 'Rádio Bom Sucesso',
+    searchQuery: 'Bom Sucesso',
+    logo: 'https://img.radios.com.br/radio/md/radio10473_1574106832.jpg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 36,
+    song: 'Erro Gostoso',
+    artist: 'Simone Mendes',
+    stationName: 'Rádio Clube 99.3',
+    searchQuery: 'Clube',
+    logo: 'https://img.radios.com.br/radio/lg/radio11839_1658250334.png',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 37,
+    song: 'Careless Whisper',
+    artist: 'George Michael',
+    stationName: 'Antena 1 Rio 103.7',
+    searchQuery: 'Antena 1',
+    logo: 'https://img.radios.com.br/radio/lg/radio15456_1758287813.jpg',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 38,
+    song: 'Shape of You',
+    artist: 'Ed Sheeran',
+    stationName: 'Coca-Cola FM',
+    searchQuery: 'Coca-Cola',
+    logo: 'https://img.radios.com.br/radio/lg/radio13900_1665067845.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 39,
+    song: 'Haja Colírio',
+    artist: 'Guilherme & Benuto',
+    stationName: 'Rádio Nativa SP',
+    searchQuery: 'Nativa',
+    logo: 'https://img.radios.com.br/radio/lg/radio14040_1677589865.png',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 40,
+    song: 'Ta Rocheda',
+    artist: 'Os Barões da Pisadinha',
+    stationName: 'Rádio Verdes Mares',
+    searchQuery: 'Verdes Mares',
+    logo: 'https://img.radios.com.br/radio/lg/radio13488_1558098324.jpg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 41,
+    song: 'Sweet Child O Mine',
+    artist: 'Guns N Roses',
+    stationName: 'Mundo Livre FM 93.9',
+    searchQuery: 'Mundo Livre',
+    logo: 'https://kissfm.com.br/wp-content/uploads/2024/08/Madrugada_Kiss.png',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 42,
+    song: 'Garota de Ipanema',
+    artist: 'Tom Jobim & Vinícius',
+    stationName: 'JB FM 99.9',
+    searchQuery: 'JB FM',
+    logo: 'https://img.radios.com.br/radio/xl/radio9505_1574106966.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 43,
+    song: 'Pé na Areia',
+    artist: 'Diogo Nogueira',
+    stationName: 'Rádio Mania Brasil',
+    searchQuery: 'Mania',
+    logo: 'https://img.radios.com.br/radio/lg/radio229211_1706128532.jpeg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 44,
+    song: 'Infiel',
+    artist: 'Marília Mendonça',
+    stationName: 'Rádio Terra FM',
+    searchQuery: 'Terra',
+    logo: 'https://radioamantes.com/wp-content/uploads/2019/09/massa-fm.jpg',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 45,
+    song: 'Smells Like Teen Spirit',
+    artist: 'Nirvana',
+    stationName: 'Rádio Cidade 102.9',
+    searchQuery: 'Cidade',
+    logo: 'https://kissfm.com.br/wp-content/uploads/2024/08/Madrugada_Kiss.png',
+    timeAgo: 'Há 3 min',
+  },
+  {
+    id: 46,
+    song: 'Don’t Start Now',
+    artist: 'Dua Lipa',
+    stationName: '98 FM Belo Horizonte',
+    searchQuery: '98 FM',
+    logo: 'https://play-lh.googleusercontent.com/NtWriUQSnawi2s9DD9wvujyeFgYbVsn9buq_8VomcBSgIDR0iP2XPT-SuM7JynSW-c0',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 47,
+    song: 'Ai Se Eu Te Pego',
+    artist: 'Michel Teló',
+    stationName: 'Rádio Paiquerê FM',
+    searchQuery: 'Paiquerê',
+    logo: 'https://img.radios.com.br/radio/lg/radio27258_1646778302.png',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 48,
+    song: 'Sozinho',
+    artist: 'Caetano Veloso',
+    stationName: 'Eldorado FM 107.3',
+    searchQuery: 'Eldorado',
+    logo: 'https://img.radios.com.br/radio/lg/radio139_1488725850.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 49,
+    song: 'LUGAR SECRETO',
+    artist: 'Gabriela Rocha',
+    stationName: '93 FM Gospel',
+    searchQuery: '93 FM',
+    logo: 'https://tudoradio.com/img/uploads/radios/63ad97b8191c6.png',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 50,
+    song: 'Fulminante',
+    artist: 'Mumuzinho',
+    stationName: 'Rádio Alvorada FM',
+    searchQuery: 'Alvorada',
+    logo: 'https://img.radios.com.br/radio/md/radio8817_1676300226.png',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 51,
+    song: 'Lose Control',
+    artist: 'Teddy Swims',
+    stationName: 'Atlântida FM 94.3',
+    searchQuery: 'Atlântida',
+    logo: 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 52,
+    song: 'Sinônimos',
+    artist: 'Chitãozinho & Xororó',
+    stationName: 'Rádio Viola FM',
+    searchQuery: 'Viola',
+    logo: 'https://img.radios.com.br/radio/md/radio13590_1661519400.jpeg',
+    timeAgo: 'Há 2 min',
   },
 ];
 
-// Dados para "Explore por gênero" (Estrutura idêntica ao CXRádio com identidade visual do projeto)
+// Dados para "Explore por gênero"
 const GENRES_DATA = [
   { id: 'sertanejo', name: 'Sertanejo', tag: 'sertanejo', count: '1.420+ rádios', accent: 'from-green-600 to-emerald-700' },
   { id: 'pop', name: 'Pop & Hits', tag: 'pop', count: '980+ rádios', accent: 'from-yellow-500 to-amber-600' },
@@ -216,6 +612,12 @@ const HomePage: React.FC = () => {
   // State para os Stories aleatórios
   const [stories, setStories] = useState(STORIES_DATA);
 
+  // State para "Tocando agora nas rádios" (Sempre exibe exatamente 8 rádios por vez)
+  const [playingNowList, setPlayingNowList] = useState(() =>
+    [...PLAYING_NOW_DATA].sort(() => Math.random() - 0.5).slice(0, 8)
+  );
+  const [isRefreshingPlayingNow, setIsRefreshingPlayingNow] = useState(false);
+
   // Loadings
   const [loadingPopular, setLoadingPopular] = useState(false);
   const [loadingBrazil, setLoadingBrazil] = useState(false);
@@ -235,6 +637,27 @@ const HomePage: React.FC = () => {
   const [stateStations, setStateStations] = useState<RadioStation[]>([]);
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
+
+  // Atualização automática de "Tocando agora nas rádios" a cada 25 segundos (8 rádios diferentes a cada ciclo)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setIsRefreshingPlayingNow(true);
+
+      setTimeout(() => {
+        setPlayingNowList((prevList) => {
+          const prevIds = new Set(prevList.map((item) => item.id));
+          // Filtra para pegar novas rádios do pool de 52 emissoras que não estavam na tela
+          const differentStations = PLAYING_NOW_DATA.filter((item) => !prevIds.has(item.id));
+          const pool = differentStations.length >= 8 ? differentStations : PLAYING_NOW_DATA;
+
+          return [...pool].sort(() => Math.random() - 0.5).slice(0, 8);
+        });
+        setIsRefreshingPlayingNow(false);
+      }, 250);
+    }, 25000); // 25 segundos
+
+    return () => clearInterval(interval);
+  }, []);
 
   // Função para limpar a busca de Tags
   const clearTagSearch = () => {
@@ -630,7 +1053,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS                                */}
+      {/* SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS (Exibe 8 rádios e atualiza a cada 25s) */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -656,8 +1079,12 @@ const HomePage: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
-          {PLAYING_NOW_DATA.map((item) => (
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4 transition-opacity duration-300 ${
+            isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'
+          }`}
+        >
+          {playingNowList.map((item) => (
             <div
               key={item.id}
               onClick={() => handlePlayNowClick(item)}
@@ -696,7 +1123,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO 2: EXPLORE POR GÊNERO (Layout CXRádio + Visual Oficial)    */}
+      {/* SEÇÃO 2: EXPLORE POR GÊNERO                                           */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -721,7 +1148,7 @@ const HomePage: React.FC = () => {
           )}
         </div>
 
-        {/* Grade de Cards de Gênero (Estilo CXRádio limpo em cards horizontais com badge) */}
+        {/* Grade de Cards de Gênero */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
           {GENRES_DATA.map((genre) => {
             const isSelected = selectedGenre?.tag === genre.tag;
@@ -736,7 +1163,6 @@ const HomePage: React.FC = () => {
                       : 'bg-white border-gray-200/80 hover:border-green-500 text-gray-800'
                   }`}
               >
-                {/* Faixa lateral decorativa oficial (Verde/Amarelo) */}
                 <div
                   className={`absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b ${genre.accent} ${
                     isSelected ? 'opacity-0' : 'opacity-100'
@@ -802,7 +1228,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO 3: RÁDIOS POR ESTADO                                       */}
+      {/* SEÇÃO 3: RÁDIOS POR ESTADO                                            */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="bg-white rounded-3xl p-5 md:p-8 shadow-md border border-gray-100">
