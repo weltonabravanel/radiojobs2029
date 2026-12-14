@@ -300,6 +300,13 @@ const HomePage: React.FC = () => {
               title: "Só as Melhores internacionais",
               text: "102.7 KIIS FM.",
             },
+             {           
+              href: "https://radiojobs.com.br/qrcodebonus.jpeg",
+              img: "https://radiojobs.com.br/qrcodebonus.jpeg",
+              alt: "Scaneie o QR Code",
+              title: "Sua doação e Importante",
+              text: "Ajude com apenas 10,00 Reais.",
+            },
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
