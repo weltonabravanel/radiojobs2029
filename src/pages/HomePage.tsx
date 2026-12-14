@@ -79,15 +79,6 @@ const SUGGESTED_TAGS = [
   'Metropolitana',
   'Disney',
   'Rádio Globo',
-  // + 8 rádios adicionadas
-  'Itatiaia',
-  'Massa FM',
-  'Kiss FM',
-  'BH FM',
-  'Clube FM',
-  'FM O Dia',
-  'Ótima FM',
-  'Liberdade FM',
 ];
 
 // Dados para a seção "Tocando agora nas rádios" (Estilo feed ao vivo)
