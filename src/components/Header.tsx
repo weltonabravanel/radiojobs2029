@@ -59,7 +59,7 @@ const Header: React.FC = () => {
               <nav className="hidden xl:flex items-center bg-white/5 rounded-2xl px-2 p-1 border border-white/10 backdrop-blur-sm absolute left-[42%] -translate-x-1/2">
                 {[
                   { to: '/', label: 'Início', icon: Radio },
-                  { to: '/browse', label: 'Pesquisar', icon: Globe },
+                  { to: '/browse', label: 'Pesquisar"', icon: Globe },
                   { to: '/favorites', label: 'Favoritos', icon: Heart },
                   { to: '/countries', label: 'Países', icon: Globe },
                 ].map(({ to, label, icon: Icon }) => (
