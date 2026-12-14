@@ -1,6 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Radio, Heart, Globe, Headphones, TrendingUp, Star, X, Search } from 'lucide-react';
+import {
+  Radio,
+  Heart,
+  Globe,
+  Headphones,
+  TrendingUp,
+  Star,
+  X,
+  Search,
+  Disc,
+  Music,
+  MapPin,
+  Play,
+  Volume2,
+} from 'lucide-react';
 import StationList from '../components/StationList';
 import { useRadio } from '../contexts/RadioContext';
 import { fetchStations } from '../services/api';
@@ -48,22 +62,166 @@ const STORIES_DATA = [
   { name: 'Web Vintage Radio', logo: 'https://img.radios.com.br/radio/lg/radio61905_1558962314.jpg', url: 'https://www.sistemavintage.com/'},
 ];
 
-// Lista de Nomes para busca (Tags Sugestivas)
+// Lista de Nomes para busca (Tags Sugestivas) + 8 novas rádios
 const SUGGESTED_TAGS = [
-  "Jovem Pan", "Antena 1", "Coca-Cola FM", "BandNews", "Alpha FM",
-  "Nativa", "Mix FM", "89 Rock", "Nova Brasil", "Energia 97",
-  "Transamérica", "CBN", "Metropolitana", "Disney", "Rádio Globo"
+  'Jovem Pan',
+  'Antena 1',
+  'Coca-Cola FM',
+  'BandNews',
+  'Alpha FM',
+  'Nativa',
+  'Mix FM',
+  '89 Rock',
+  'Nova Brasil',
+  'Energia 97',
+  'Transamérica',
+  'CBN',
+  'Metropolitana',
+  'Disney',
+  'Rádio Globo',
+  // + 8 rádios adicionadas
+  'Itatiaia',
+  'Massa FM',
+  'Kiss FM',
+  'BH FM',
+  'Clube FM',
+  'FM O Dia',
+  'Ótima FM',
+  'Liberdade FM',
+];
+
+// Dados para a seção "Tocando agora nas rádios" (Estilo feed ao vivo)
+const PLAYING_NOW_DATA = [
+  {
+    id: 1,
+    song: 'Evidências',
+    artist: 'Chitãozinho & Xororó',
+    stationName: 'Nativa FM 95.3',
+    searchQuery: 'Nativa',
+    logo: 'https://play-lh.googleusercontent.com/wjb4ogU4G9GC-ckpP0FwH-g8djFPPM1yCHedYBBIPruY3MmpAsR2xVa-kTZXLb4BmQ',
+    timeAgo: 'Agora mesmo',
+  },
+  {
+    id: 2,
+    song: 'Flowers',
+    artist: 'Miley Cyrus',
+    stationName: 'Jovem Pan FM 100.9',
+    searchQuery: 'Jovem Pan',
+    logo: 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg',
+    timeAgo: 'Há 1 min',
+  },
+  {
+    id: 3,
+    song: 'Easy On Me',
+    artist: 'Adele',
+    stationName: 'Antena 1 94.7 FM',
+    searchQuery: 'Antena 1',
+    logo: 'https://img.radios.com.br/radio/xl/radio9505_1574106966.jpg',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 4,
+    song: 'Tempo Perdido',
+    artist: 'Legião Urbana',
+    stationName: '89 FM A Rádio Rock',
+    searchQuery: '89',
+    logo: 'https://kissfm.com.br/wp-content/uploads/2024/08/Madrugada_Kiss.png',
+    timeAgo: 'Há 2 min',
+  },
+  {
+    id: 5,
+    song: 'Leão',
+    artist: 'Marília Mendonça',
+    stationName: 'Liberdade FM 92.9',
+    searchQuery: 'Liberdade',
+    logo: 'https://img.radios.com.br/radio/md/radio13590_1661519400.jpeg',
+    timeAgo: 'Há 3 min',
+  },
+  {
+    id: 6,
+    song: 'Boate Azul',
+    artist: 'Bruno & Marrone',
+    stationName: 'Massa FM 92.9',
+    searchQuery: 'Massa',
+    logo: 'https://radioamantes.com/wp-content/uploads/2019/09/massa-fm.jpg',
+    timeAgo: 'Há 4 min',
+  },
+  {
+    id: 7,
+    song: 'Blinding Lights',
+    artist: 'The Weeknd',
+    stationName: 'Mix FM 106.3',
+    searchQuery: 'Mix',
+    logo: 'https://img.radios.com.br/radio/lg/radio13900_1665067845.png',
+    timeAgo: 'Há 4 min',
+  },
+  {
+    id: 8,
+    song: 'Aquarela do Brasil',
+    artist: 'Toquinho & Vinícius',
+    stationName: 'NovaBrasil FM 89.7',
+    searchQuery: 'Nova Brasil',
+    logo: 'https://img.radios.com.br/radio/lg/radio139_1488725850.jpg',
+    timeAgo: 'Há 5 min',
+  },
+];
+
+// Dados para "Explore por gênero" (Estrutura idêntica ao CXRádio com identidade visual do projeto)
+const GENRES_DATA = [
+  { id: 'sertanejo', name: 'Sertanejo', tag: 'sertanejo', count: '1.420+ rádios', accent: 'from-green-600 to-emerald-700' },
+  { id: 'pop', name: 'Pop & Hits', tag: 'pop', count: '980+ rádios', accent: 'from-yellow-500 to-amber-600' },
+  { id: 'gospel', name: 'Gospel / Católica', tag: 'gospel', count: '1.150+ rádios', accent: 'from-blue-600 to-indigo-700' },
+  { id: 'noticias', name: 'Notícias & Esportes', tag: 'news', count: '640+ rádios', accent: 'from-emerald-700 to-teal-800' },
+  { id: 'rock', name: 'Rock & Clássicos', tag: 'rock', count: '530+ rádios', accent: 'from-gray-800 to-gray-950' },
+  { id: 'mpb', name: 'MPB & Samba', tag: 'mpb', count: '490+ rádios', accent: 'from-green-500 to-yellow-500' },
+  { id: 'forro', name: 'Forró & Piseiro', tag: 'forro', count: '710+ rádios', accent: 'from-amber-500 to-orange-600' },
+  { id: 'flashback', name: 'Flashback / Anos 80', tag: '80s', count: '430+ rádios', accent: 'from-red-500 to-rose-700' },
+  { id: 'eletronica', name: 'Eletrônica & Dance', tag: 'dance', count: '390+ rádios', accent: 'from-teal-500 to-cyan-700' },
+  { id: 'pagode', name: 'Pagode & Axé', tag: 'pagode', count: '360+ rádios', accent: 'from-yellow-600 to-green-600' },
+  { id: 'adulto', name: 'Adulto Contemporâneo', tag: 'adult contemporary', count: '310+ rádios', accent: 'from-slate-700 to-slate-900' },
+  { id: 'ecletica', name: 'Eclética / Variedades', tag: 'hits', count: '1.890+ rádios', accent: 'from-green-600 to-green-800' },
+];
+
+// Lista completa dos 27 Estados Brasileiros (UFs) para a seção "Rádios por estado"
+const BRAZIL_STATES = [
+  { uf: 'AC', name: 'Acre', query: 'Acre' },
+  { uf: 'AL', name: 'Alagoas', query: 'Alagoas' },
+  { uf: 'AP', name: 'Amapá', query: 'Amapa' },
+  { uf: 'AM', name: 'Amazonas', query: 'Amazonas' },
+  { uf: 'BA', name: 'Bahia', query: 'Bahia' },
+  { uf: 'CE', name: 'Ceará', query: 'Ceara' },
+  { uf: 'DF', name: 'Distrito Federal', query: 'Distrito Federal' },
+  { uf: 'ES', name: 'Espírito Santo', query: 'Espirito Santo' },
+  { uf: 'GO', name: 'Goiás', query: 'Goias' },
+  { uf: 'MA', name: 'Maranhão', query: 'Maranhao' },
+  { uf: 'MT', name: 'Mato Grosso', query: 'Mato Grosso' },
+  { uf: 'MS', name: 'Mato Grosso do Sul', query: 'Mato Grosso do Sul' },
+  { uf: 'MG', name: 'Minas Gerais', query: 'Minas Gerais' },
+  { uf: 'PA', name: 'Pará', query: 'Para' },
+  { uf: 'PB', name: 'Paraíba', query: 'Paraiba' },
+  { uf: 'PR', name: 'Paraná', query: 'Parana' },
+  { uf: 'PE', name: 'Pernambuco', query: 'Pernambuco' },
+  { uf: 'PI', name: 'Piauí', query: 'Piaui' },
+  { uf: 'RJ', name: 'Rio de Janeiro', query: 'Rio de Janeiro' },
+  { uf: 'RN', name: 'Rio Grande do Norte', query: 'Rio Grande do Norte' },
+  { uf: 'RS', name: 'Rio Grande do Sul', query: 'Rio Grande do Sul' },
+  { uf: 'RO', name: 'Rondônia', query: 'Rondonia' },
+  { uf: 'RR', name: 'Roraima', query: 'Roraima' },
+  { uf: 'SC', name: 'Santa Catarina', query: 'Santa Catarina' },
+  { uf: 'SP', name: 'São Paulo', query: 'Sao Paulo' },
+  { uf: 'SE', name: 'Sergipe', query: 'Sergipe' },
+  { uf: 'TO', name: 'Tocantins', query: 'Tocantins' },
 ];
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { stations, isLoading, error, recentlyPlayed } = useRadio();
-  
+  const { stations, isLoading, error, recentlyPlayed, playStation } = useRadio() as any;
+
   // States principais
   const [popularStations, setPopularStations] = useState<RadioStation[]>([]);
   const [featuredStations, setFeaturedStations] = useState<RadioStation[]>([]);
   const [brazilStations, setBrazilStations] = useState<RadioStation[]>([]);
-  
+
   // State para os Stories aleatórios
   const [stories, setStories] = useState(STORIES_DATA);
 
@@ -71,12 +229,23 @@ const HomePage: React.FC = () => {
   const [loadingPopular, setLoadingPopular] = useState(false);
   const [loadingBrazil, setLoadingBrazil] = useState(false);
 
-  // States para busca por Tags
+  // States para busca por Tags (Topo)
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tagStations, setTagStations] = useState<RadioStation[]>([]);
   const [loadingTag, setLoadingTag] = useState(false);
 
-  // Função para limpar a busca
+  // States para busca por Gênero ("Explore por gênero")
+  const [selectedGenre, setSelectedGenre] = useState<{ name: string; tag: string } | null>(null);
+  const [genreStations, setGenreStations] = useState<RadioStation[]>([]);
+  const [loadingGenre, setLoadingGenre] = useState(false);
+
+  // States para busca por Estado ("Rádios por estado")
+  const [selectedState, setSelectedState] = useState<{ uf: string; name: string; query: string } | null>(null);
+  const [stateStations, setStateStations] = useState<RadioStation[]>([]);
+  const [loadingState, setLoadingState] = useState(false);
+  const [stateFilterText, setStateFilterText] = useState('');
+
+  // Função para limpar a busca de Tags
   const clearTagSearch = () => {
     setSelectedTag(null);
     setTagStations([]);
@@ -91,15 +260,16 @@ const HomePage: React.FC = () => {
 
     setSelectedTag(tagName);
     setLoadingTag(true);
-    setTagStations([]); 
+    setTagStations([]);
 
     try {
-      // OTIMIZAÇÃO: Buscando apenas 24
-      const data = await fetchStations({ 
-        name: tagName, 
-        country: 'Brazil' 
-      }, 24);
-      
+      const data = await fetchStations(
+        {
+          name: tagName,
+          country: 'Brazil',
+        },
+        24
+      );
       setTagStations(data);
     } catch (err) {
       console.error(`Erro ao buscar rádio ${tagName} no Brasil:`, err);
@@ -108,13 +278,91 @@ const HomePage: React.FC = () => {
     }
   };
 
+  // Função para lidar com clique em "Tocando agora nas rádios"
+  const handlePlayNowClick = async (item: typeof PLAYING_NOW_DATA[0]) => {
+    try {
+      const results = await fetchStations({ name: item.searchQuery, country: 'Brazil' }, 5);
+      if (results && results.length > 0 && typeof playStation === 'function') {
+        playStation(results[0]);
+      } else {
+        handleTagClick(item.searchQuery);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } catch (err) {
+      console.error('Erro ao sintonizar rádio:', err);
+    }
+  };
+
+  // Função para lidar com clique em "Explore por gênero"
+  const handleGenreClick = async (genre: { name: string; tag: string }) => {
+    if (selectedGenre?.tag === genre.tag) {
+      setSelectedGenre(null);
+      setGenreStations([]);
+      return;
+    }
+
+    setSelectedGenre(genre);
+    setLoadingGenre(true);
+    setGenreStations([]);
+
+    try {
+      const data = await fetchStations(
+        {
+          tag: genre.tag,
+          country: 'Brazil',
+        },
+        24
+      );
+      setGenreStations(data);
+    } catch (err) {
+      console.error(`Erro ao buscar gênero ${genre.name}:`, err);
+    } finally {
+      setLoadingGenre(false);
+    }
+  };
+
+  // Função para lidar com clique em "Rádios por estado"
+  const handleStateClick = async (stateObj: { uf: string; name: string; query: string }) => {
+    if (selectedState?.uf === stateObj.uf) {
+      setSelectedState(null);
+      setStateStations([]);
+      return;
+    }
+
+    setSelectedState(stateObj);
+    setLoadingState(true);
+    setStateStations([]);
+
+    try {
+      const data = await fetchStations(
+        {
+          state: stateObj.query,
+          country: 'Brazil',
+        },
+        36
+      );
+      setStateStations(data);
+    } catch (err) {
+      console.error(`Erro ao buscar rádios do estado ${stateObj.name}:`, err);
+    } finally {
+      setLoadingState(false);
+    }
+  };
+
+  // Filtro rápido de estados no input da seção "Rádios por estado"
+  const filteredStates = BRAZIL_STATES.filter(
+    (st) =>
+      st.name.toLowerCase().includes(stateFilterText.toLowerCase()) ||
+      st.uf.toLowerCase().includes(stateFilterText.toLowerCase())
+  );
+
   useEffect(() => {
     document.title = 'Rádio BR - Ouça rádios brasileiras';
 
     const shuffledStories = [...STORIES_DATA].sort(() => Math.random() - 0.5);
     setStories(shuffledStories);
 
-    const CACHE_TTL = 1000 * 60 * 10; 
+    const CACHE_TTL = 1000 * 60 * 10;
 
     const getFromCache = (key: string) => {
       const cached = localStorage.getItem(key);
@@ -134,22 +382,17 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('popularStations');
         if (cached && cached.length > 0) {
-          // Garante que usa no máximo 24 do cache
           setPopularStations(cached.slice(0, 24));
-          // Embaralha para o Featured parecer diferente, mesmo usando o mesmo cache
           const featured = [...cached].sort(() => Math.random() - 0.5);
           setFeaturedStations(featured.slice(0, 24));
         } else {
-          // OTIMIZAÇÃO: Buscando apenas 24 na API
           const data = await fetchStations({}, 24);
-          
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setPopularStations(shuffled);
-          
-          // Reutiliza os dados para Featured, apenas reordenando
+
           const featured = [...data].sort(() => Math.random() - 0.5);
           setFeaturedStations(featured);
-          
+
           saveToCache('popularStations', data);
         }
       } catch (err) {
@@ -164,10 +407,8 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('brazilStations');
         if (cached && cached.length > 0) {
-          // ATUALIZADO: Agora exibe 48 estações do cache se disponível
           setBrazilStations(cached.slice(0, 96));
         } else {
-          // ATUALIZADO: Agora busca 48 estações na API
           const data = await fetchStations({ country: 'Brazil' }, 96);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setBrazilStations(shuffled);
@@ -186,8 +427,7 @@ const HomePage: React.FC = () => {
 
   return (
     <div className="flex flex-col pb-20">
-
-      {/* 1. TAGS SUGESTIVAS DE RÁDIOS (No Topo) */}
+      {/* 1. TAGS SUGESTIVAS DE RÁDIOS (Somente nomes das rádios) */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-2 md:mb-6 relative z-30 -mt-10 md:-mt-20">
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-2">
           {SUGGESTED_TAGS.map((tag, index) => {
@@ -197,9 +437,10 @@ const HomePage: React.FC = () => {
                 key={index}
                 onClick={() => handleTagClick(tag)}
                 className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 whitespace-nowrap shadow-sm active:scale-95
-                  ${isActive 
-                    ? 'bg-green-600 text-white border border-green-700 shadow-md' 
-                    : 'bg-white border border-gray-200 text-gray-600 hover:border-green-500 hover:text-green-700 hover:bg-green-50'
+                  ${
+                    isActive
+                      ? 'bg-green-600 text-white border border-green-700 shadow-md'
+                      : 'bg-white border border-gray-200 text-gray-600 hover:border-green-500 hover:text-green-700 hover:bg-green-50'
                   }`}
               >
                 {tag}
@@ -214,7 +455,7 @@ const HomePage: React.FC = () => {
         <section className="w-full max-w-[1515px] mx-auto px-4 mb-8 animate-fade-in relative z-30">
           <div className="flex items-center justify-between mb-4 bg-green-50 p-4 rounded-xl border border-green-100">
             <h2 className="text-xl font-bold flex items-center text-gray-900">
-              <Search className="text-green-600 mr-2 w-5 h-5" /> 
+              <Search className="text-green-600 mr-2 w-5 h-5" />
               Buscando no Brasil: <span className="text-green-700 ml-1">"{selectedTag}"</span>
             </h2>
             <button
@@ -224,7 +465,7 @@ const HomePage: React.FC = () => {
               <X size={16} /> Limpar
             </button>
           </div>
-          
+
           <StationList
             stations={tagStations}
             isLoading={loadingTag}
@@ -245,67 +486,67 @@ const HomePage: React.FC = () => {
         >
           {[
             {
-                href: "https://otimafm.com.br/",
-              img:  "https://radiojobs.com.br/otima.png",
-              alt: "Música e Entretenimento",
-              title: "Se tá na Ótima tá bom demais",
-              text: "Músicas de qualidade sertanejas Brasileiras ",
+              href: 'https://otimafm.com.br/',
+              img: 'https://radiojobs.com.br/otima.png',
+              alt: 'Música e Entretenimento',
+              title: 'Se tá na Ótima tá bom demais',
+              text: 'Músicas de qualidade sertanejas Brasileiras ',
             },
             {
-              href: "https://98fm.com.br/",
-              img: "https://radiojobs.com.br/98.png",
-              alt: "Música e som",
-              title: "So musica boa",
-              text: "Músicas de qualidade Brasileiras ",
+              href: 'https://98fm.com.br/',
+              img: 'https://radiojobs.com.br/98.png',
+              alt: 'Música e som',
+              title: 'So musica boa',
+              text: 'Músicas de qualidade Brasileiras ',
             },
             {
-              href: "https://apple.com.br",
-              img:  "https://radiojobs.com.br/jobs.png",
-              alt: "Música e tecnologia",
-              title: "Onde a Tradição Encontra o Futuro",
-              text: "A rádio brasileira se reinventa com tecnologia, mantendo viva a conexão entre voz, música e sentimento.",
+              href: 'https://apple.com.br',
+              img: 'https://radiojobs.com.br/jobs.png',
+              alt: 'Música e tecnologia',
+              title: 'Onde a Tradição Encontra o Futuro',
+              text: 'A rádio brasileira se reinventa com tecnologia, mantendo viva a conexão entre voz, música e sentimento.',
             },
-             {
-              href: "https://www.itatiaia.com.br/",
-              img: "https://radiojobs.com.br/itatiaia2026.png",
-              alt: "Notícias e Informação",
-              title: "A Rádio que da nóticia",
-              text: "E notícia de tudo ao vivo 24 horas rádio Itatiaia.",
-            },          
-             {
-              href: "https://massa.com.br/fm/",
-              img: "https://radiojobs.com.br/massafm.png",
-              alt: "Muita musica boa",
-              title: "Todas as músicas que você quer",
-              text: "Notícias esportes e novidades.",
+            {
+              href: 'https://www.itatiaia.com.br/',
+              img: 'https://radiojobs.com.br/itatiaia2026.png',
+              alt: 'Notícias e Informação',
+              title: 'A Rádio que da nóticia',
+              text: 'E notícia de tudo ao vivo 24 horas rádio Itatiaia.',
             },
-             {
-              href: "https://radiodisney.com.br/",
-              img: "https://radiojobs.com.br/disneycamarote.png",
-              alt: " Música boa e divertidade",
-              title: "músicas que você quer",
-              text: "Notícias e novidades.",
+            {
+              href: 'https://massa.com.br/fm/',
+              img: 'https://radiojobs.com.br/massafm.png',
+              alt: 'Muita musica boa',
+              title: 'Todas as músicas que você quer',
+              text: 'Notícias esportes e novidades.',
             },
-            {           
-              href: "https://www.radiojobs.com.br/",
-              img: "https://radiojobs.com.br/jobs.jpeg",
-              alt: "Faça Sua Doação",
-              title: "Ajude com apenas 10,00 Reais",
-              text: "Toda ajuda e importante.",
+            {
+              href: 'https://radiodisney.com.br/',
+              img: 'https://radiojobs.com.br/disneycamarote.png',
+              alt: ' Música boa e divertidade',
+              title: 'músicas que você quer',
+              text: 'Notícias e novidades.',
             },
-            {           
-              href: "https://kiisfm.iheart.com/",
-              img: "https://radiojobs.com.br/kissfm.png",
-              alt: "Músicas Internacionais",
-              title: "Só as Melhores internacionais",
-              text: "102.7 KIIS FM.",
+            {
+              href: 'https://www.radiojobs.com.br/',
+              img: 'https://radiojobs.com.br/jobs.jpeg',
+              alt: 'Faça Sua Doação',
+              title: 'Ajude com apenas 10,00 Reais',
+              text: 'Toda ajuda e importante.',
             },
-            {           
-              href: "https://radiojobs.com.br/qrcodebonus.jpeg",
-              img: "https://radiojobs.com.br/qrcodebonus.jpeg",
-              alt: "Scaneie o QR Code",
-              title: "Sua doação e Importante",
-              text: "Doe Apenas 10,00 Reais.",
+            {
+              href: 'https://kiisfm.iheart.com/',
+              img: 'https://radiojobs.com.br/kissfm.png',
+              alt: 'Músicas Internacionais',
+              title: 'Só as Melhores internacionais',
+              text: '102.7 KIIS FM.',
+            },
+            {
+              href: 'https://radiojobs.com.br/qrcodebonus.jpeg',
+              img: 'https://radiojobs.com.br/qrcodebonus.jpeg',
+              alt: 'Scaneie o QR Code',
+              title: 'Sua doação e Importante',
+              text: 'Doe Apenas 10,00 Reais.',
             },
           ].map((slide, index) => (
             <SwiperSlide key={index}>
@@ -334,7 +575,6 @@ const HomePage: React.FC = () => {
 
       {/* 4. STORIES DE RÁDIOS */}
       <section className="px-2 mt-8 mb-8 relative z-20">
-        
         {/* Container Desktop */}
         <div className="hidden md:flex gap-3 md:gap-5 overflow-hidden justify-center">
           {stories.map((station, idx) => (
@@ -344,14 +584,10 @@ const HomePage: React.FC = () => {
               target="_blank"
               rel="noopener noreferrer"
               className={`flex flex-col items-center cursor-pointer hover:scale-105 transition-transform duration-200 
-                ${idx >= 14 ? 'hidden' : ''}`} 
+                ${idx >= 14 ? 'hidden' : ''}`}
             >
               <div className="w-20 h-20 rounded-full border-4 border-yellow-400 overflow-hidden shadow-md flex-shrink-0">
-                <img
-                  src={station.logo}
-                  alt={station.name}
-                  className="object-cover w-full h-full"
-                />
+                <img src={station.logo} alt={station.name} className="object-cover w-full h-full" />
               </div>
               <span className="text-sm text-gray-700 mt-2 text-center w-[80px] truncate block">
                 {station.name}
@@ -371,11 +607,7 @@ const HomePage: React.FC = () => {
               className="flex flex-col items-center cursor-pointer hover:scale-105 transition-transform duration-200 snap-start"
             >
               <div className="w-14 h-14 rounded-full border-[3px] border-yellow-400 overflow-hidden shadow-md flex-shrink-0">
-                <img
-                  src={station.logo}
-                  alt={station.name}
-                  className="object-cover w-full h-full"
-                />
+                <img src={station.logo} alt={station.name} className="object-cover w-full h-full" />
               </div>
               <span className="text-xs text-gray-700 mt-1.5 text-center w-[60px] truncate block">
                 {station.name}
@@ -383,7 +615,6 @@ const HomePage: React.FC = () => {
             </a>
           ))}
         </div>
-
       </section>
 
       {/* FUNCIONALIDADES */}
@@ -405,6 +636,288 @@ const HomePage: React.FC = () => {
             </div>
           </div>
         ))}
+      </section>
+
+      {/* ===================================================================== */}
+      {/* NOVA SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS                                */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="flex items-center justify-between mb-4 md:mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-green-100 text-green-600">
+              <Volume2 className="w-5 h-5 md:w-6 md:h-6" />
+              <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-green-600"></span>
+              </span>
+            </div>
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2">
+                Tocando agora nas rádios
+                <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
+                  Ao Vivo
+                </span>
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500">
+                Acompanhe em tempo real o que está rolando nas principais emissoras
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
+          {PLAYING_NOW_DATA.map((item) => (
+            <div
+              key={item.id}
+              onClick={() => handlePlayNowClick(item)}
+              className="group bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400 transition-all duration-300 cursor-pointer flex items-center gap-3.5"
+            >
+              <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm">
+                <img
+                  src={item.logo}
+                  alt={item.stationName}
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                  <Play className="w-6 h-6 text-white fill-white" />
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                    {item.stationName}
+                  </span>
+                  <span className="text-[10px] text-gray-400 whitespace-nowrap">{item.timeAgo}</span>
+                </div>
+                <h3 className="text-sm font-bold text-gray-900 truncate group-hover:text-green-700 transition-colors">
+                  {item.song}
+                </h3>
+                <p className="text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5">
+                  <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
+                  {item.artist}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* NOVA SEÇÃO 2: EXPLORE POR GÊNERO (Layout CXRádio + Visual Oficial)    */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="flex items-center justify-between mb-4 md:mb-6">
+          <div>
+            <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
+              <Disc className="text-yellow-500 mr-2 w-6 h-6 md:w-8 md:h-8" /> Explore por gênero
+            </h2>
+            <p className="text-xs md:text-sm text-gray-500 mt-0.5">
+              Escolha seu estilo musical ou programação favorita para sintonizar
+            </p>
+          </div>
+          {selectedGenre && (
+            <button
+              onClick={() => {
+                setSelectedGenre(null);
+                setGenreStations([]);
+              }}
+              className="flex items-center gap-1 text-xs md:text-sm font-semibold text-gray-600 hover:text-red-600 bg-white border border-gray-200 px-3 py-1.5 rounded-full shadow-sm transition"
+            >
+              <X size={15} /> Fechar filtro
+            </button>
+          )}
+        </div>
+
+        {/* Grade de Cards de Gênero (Estilo CXRádio limpo em cards horizontais com badge) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
+          {GENRES_DATA.map((genre) => {
+            const isSelected = selectedGenre?.tag === genre.tag;
+            return (
+              <button
+                key={genre.id}
+                onClick={() => handleGenreClick(genre)}
+                className={`group relative overflow-hidden rounded-2xl p-4 text-left transition-all duration-200 border shadow-sm hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[92px]
+                  ${
+                    isSelected
+                      ? 'bg-green-600 border-green-700 text-white ring-2 ring-green-400 ring-offset-1'
+                      : 'bg-white border-gray-200/80 hover:border-green-500 text-gray-800'
+                  }`}
+              >
+                {/* Faixa lateral decorativa oficial (Verde/Amarelo) */}
+                <div
+                  className={`absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b ${genre.accent} ${
+                    isSelected ? 'opacity-0' : 'opacity-100'
+                  }`}
+                />
+
+                <div className="flex items-start justify-between w-full pl-1">
+                  <span
+                    className={`font-bold text-sm md:text-base leading-tight transition-colors ${
+                      isSelected ? 'text-white' : 'text-gray-900 group-hover:text-green-700'
+                    }`}
+                  >
+                    {genre.name}
+                  </span>
+                  <div
+                    className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-green-50 text-green-600 group-hover:bg-green-600 group-hover:text-white'
+                    }`}
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+
+                <span
+                  className={`text-[11px] font-medium mt-3 pl-1 block ${
+                    isSelected ? 'text-green-100' : 'text-gray-500'
+                  }`}
+                >
+                  {genre.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Resultado dinâmico ao clicar em um gênero */}
+        {selectedGenre && (
+          <div className="mt-6 bg-white rounded-2xl p-4 md:p-6 border border-green-200 shadow-md animate-fade-in">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
+              <h3 className="text-lg md:text-xl font-bold text-gray-900 flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600"></span>
+                Rádios de <span className="text-green-700">{selectedGenre.name}</span>
+              </h3>
+              <button
+                onClick={() => {
+                  setSelectedGenre(null);
+                  setGenreStations([]);
+                }}
+                className="text-xs font-semibold text-gray-500 hover:text-red-500 flex items-center gap-1"
+              >
+                <X size={15} /> Limpar
+              </button>
+            </div>
+            <StationList
+              stations={genreStations}
+              isLoading={loadingGenre}
+              emptyMessage={`Nenhuma rádio encontrada para o gênero "${selectedGenre.name}".`}
+            />
+          </div>
+        )}
+      </section>
+
+      {/* ===================================================================== */}
+      {/* NOVA SEÇÃO 3: RÁDIOS POR ESTADO                                       */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="bg-white rounded-3xl p-5 md:p-8 shadow-md border border-gray-100">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
+                <MapPin className="text-green-600 mr-2 w-6 h-6 md:w-8 md:h-8" /> Rádios por estado
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500 mt-1">
+                Selecione um estado brasileiro para ouvir as emissoras locais da sua região
+              </p>
+            </div>
+
+            {/* Campo de busca rápida de estado */}
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={stateFilterText}
+                onChange={(e) => setStateFilterText(e.target.value)}
+                placeholder="Filtrar estado ou UF (ex: MG, SP)..."
+                className="w-full pl-9 pr-8 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-green-500 focus:bg-white transition"
+              />
+              {stateFilterText && (
+                <button
+                  onClick={() => setStateFilterText('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Grid dos 27 Estados (UF + Nome) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5">
+            {filteredStates.map((st) => {
+              const isSelected = selectedState?.uf === st.uf;
+              return (
+                <button
+                  key={st.uf}
+                  onClick={() => handleStateClick(st)}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all duration-200 active:scale-95
+                    ${
+                      isSelected
+                        ? 'bg-green-600 border-green-700 text-white shadow-md'
+                        : 'bg-gray-50/80 border-gray-200/80 hover:bg-green-50 hover:border-green-500 text-gray-700'
+                    }`}
+                >
+                  <span
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold flex-shrink-0 transition-colors
+                      ${
+                        isSelected
+                          ? 'bg-yellow-400 text-gray-900'
+                          : 'bg-white text-green-700 border border-gray-200 shadow-2xs'
+                      }`}
+                  >
+                    {st.uf}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold truncate ${
+                      isSelected ? 'text-white' : 'text-gray-800'
+                    }`}
+                  >
+                    {st.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredStates.length === 0 && (
+            <p className="text-center text-sm text-gray-500 py-4">
+              Nenhum estado encontrado para "{stateFilterText}".
+            </p>
+          )}
+
+          {/* Resultado dinâmico das rádios do estado selecionado */}
+          {selectedState && (
+            <div className="mt-6 pt-6 border-t border-gray-100 animate-fade-in">
+              <div className="flex items-center justify-between mb-4 bg-green-50 p-3.5 rounded-xl border border-green-100">
+                <h3 className="text-base md:text-xl font-bold text-gray-900 flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-green-600 text-white text-xs font-extrabold">
+                    {selectedState.uf}
+                  </span>
+                  Rádios de <span className="text-green-700">{selectedState.name}</span>
+                </h3>
+                <button
+                  onClick={() => {
+                    setSelectedState(null);
+                    setStateStations([]);
+                  }}
+                  className="flex items-center gap-1 text-xs md:text-sm font-semibold text-gray-600 hover:text-red-500 bg-white px-3 py-1 rounded-lg border border-gray-200 shadow-sm transition"
+                >
+                  <X size={15} /> Fechar
+                </button>
+              </div>
+
+              <StationList
+                stations={stateStations}
+                isLoading={loadingState}
+                emptyMessage={`Nenhuma rádio encontrada no estado de ${selectedState.name} no momento.`}
+              />
+            </div>
+          )}
+        </div>
       </section>
 
       {/* RÁDIOS DO BRASIL */}
