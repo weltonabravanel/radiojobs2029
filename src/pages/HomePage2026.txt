@@ -165,10 +165,10 @@ const HomePage: React.FC = () => {
         const cached = getFromCache('brazilStations');
         if (cached && cached.length > 0) {
           // ATUALIZADO: Agora exibe 48 estações do cache se disponível
-          setBrazilStations(cached.slice(0, 96));
+          setBrazilStations(cached.slice(0, 20));
         } else {
           // ATUALIZADO: Agora busca 48 estações na API
-          const data = await fetchStations({ country: 'Brazil' }, 96);
+          const data = await fetchStations({ country: 'Brazil' }, 20);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setBrazilStations(shuffled);
           saveToCache('brazilStations', shuffled);

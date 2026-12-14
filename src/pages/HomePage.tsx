@@ -517,9 +517,9 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('brazilStations');
         if (cached && cached.length > 0) {
-          setBrazilStations(cached.slice(0, 96));
+          setBrazilStations(cached.slice(0, 24));
         } else {
-          const data = await fetchStations({ country: 'Brazil' }, 96);
+          const data = await fetchStations({ country: 'Brazil' }, 24);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setBrazilStations(shuffled);
           saveToCache('brazilStations', shuffled);
