@@ -47,7 +47,7 @@ const Footer: React.FC = () => {
             <ul className="space-y-3">
               {[
                 { href: "/", label: "Início" },
-                { href: "/browse", label: "Explorar Rádios" },
+                { href: "/browse", label: "Pesquisar Rádios" },
                 { href: "/favorites", label: "Favoritas" },
                 { href: "/countries", label: "Por Países" }
               ].map((link) => (
