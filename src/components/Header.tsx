@@ -178,7 +178,7 @@ const Header: React.FC = () => {
               <p className="text-[10px] uppercase font-bold text-gray-500 ml-4 mb-2 tracking-widest">Navegação</p>
               {[
                 { to: '/', label: 'Início', icon: Radio },
-                { to: '/browse', label: 'Explorar', icon: Globe },
+                { to: '/browse', label: 'Pesquisar Rádios', icon: Globe },
                 { to: '/favorites', label: 'Favoritos', icon: Heart },
                 { to: '/countries', label: 'Países', icon: Globe },
               ].map(({ to, label, icon: Icon }) => (

@@ -97,7 +97,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           {/* Main Navigation */}
           <div className="space-y-1 mb-8">
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 md:hidden lg:block px-3">
-              Explorar
+              Pesquisar
             </h3>
             {navigationItems.map((item) => (
               <button
