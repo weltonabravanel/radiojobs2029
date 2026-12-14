@@ -676,6 +676,14 @@ const HomePage: React.FC = () => {
               title: 'Sua doação e Importante',
               text: 'Doe Apenas 10,00 Reais.',
             },
+            {
+              href: 'https://www.alvoradafm.com.br',
+              img: 'https://radiojobs.com.br/alvorada.png',
+              alt: 'Ouça som de qualidade',
+              title: 'Alvorada 94,9',
+              text: 'Você sabe porque ouve',
+            },
+            
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
