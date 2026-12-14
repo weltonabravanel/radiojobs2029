@@ -492,11 +492,11 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('popularStations');
         if (cached && cached.length > 0) {
-          setPopularStations(cached.slice(0, 24));
+          setPopularStations(cached.slice(8));
           const featured = [...cached].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured.slice(0, 24));
+          setFeaturedStations(featured.slice(0, 8));
         } else {
-          const data = await fetchStations({}, 24);
+          const data = await fetchStations(8);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setPopularStations(shuffled);
 
@@ -517,9 +517,9 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('brazilStations');
         if (cached && cached.length > 0) {
-          setBrazilStations(cached.slice(0, 24));
+          setBrazilStations(cached.slice(0, 8));
         } else {
-          const data = await fetchStations({ country: 'Brazil' }, 24);
+          const data = await fetchStations({ country: 'Brazil' }, 8);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setBrazilStations(shuffled);
           saveToCache('brazilStations', shuffled);
