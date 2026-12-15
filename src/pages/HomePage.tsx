@@ -491,19 +491,19 @@ const HomePage: React.FC = () => {
       setLoadingPopular(true);
       try {
         const cached = getFromCache('popularStations');
-        if (cached && cached.length >= 16) {
-          setPopularStations(cached.slice(0, 16));
+        if (cached && cached.length > 0) {
+          setPopularStations(cached.slice(0, 24));
           const featured = [...cached].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured.slice(0, 8));
+          setFeaturedStations(featured.slice(0, 24));
         } else {
-          const data = await fetchStations({}, 16);
-          const top16 = data.slice(0, 16);
-          setPopularStations(top16);
+          const data = await fetchStations({}, 24);
+          const shuffled = [...data].sort(() => Math.random() - 0.5);
+          setPopularStations(shuffled);
 
           const featured = [...data].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured.slice(0, 8));
+          setFeaturedStations(featured);
 
-          saveToCache('popularStations', top16);
+          saveToCache('popularStations', data);
         }
       } catch (err) {
         console.error('Erro ao carregar estações:', err);
@@ -517,9 +517,9 @@ const HomePage: React.FC = () => {
       try {
         const cached = getFromCache('brazilStations');
         if (cached && cached.length > 0) {
-          setBrazilStations(cached.slice(0, 8));
+          setBrazilStations(cached.slice(0, 24));
         } else {
-          const data = await fetchStations({ country: 'Brazil' }, 8);
+          const data = await fetchStations({ country: 'Brazil' }, 24);
           const shuffled = [...data].sort(() => Math.random() - 0.5);
           setBrazilStations(shuffled);
           saveToCache('brazilStations', shuffled);
@@ -683,6 +683,7 @@ const HomePage: React.FC = () => {
               title: 'Alvorada 94,9',
               text: 'Você sabe porque ouve',
             },
+            
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
@@ -1156,7 +1157,7 @@ const HomePage: React.FC = () => {
         />
       </section>
 
-      {/* ESTAÇÕES POPULARES (16 RÁDIOS MAIS OUVIDAS - SEM ALEATORIEDADE) */}
+      {/* ESTAÇÕES POPULARES */}
       <section className="mb-10">
         <div className="flex items-center justify-between mb-4 md:mb-6 px-4">
           <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
@@ -1170,7 +1171,7 @@ const HomePage: React.FC = () => {
           </button>
         </div>
         <StationList
-          stations={popularStations.slice(0, 16)}
+          stations={popularStations}
           isLoading={loadingPopular}
           emptyMessage="Carregando estações populares..."
         />
