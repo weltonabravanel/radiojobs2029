@@ -139,6 +139,43 @@ const BRAZIL_STATES = [
 ];
 
 const FALLBACK_RADIO_LOGO = 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg';
+const SECTION_DISPLAY_COUNT = 12;
+
+// Seleciona aleatoriamente `count` rádios diferentes das que estavam sendo exibidas antes
+const pickDifferentStations = (
+  pool: RadioStation[],
+  previousList: RadioStation[],
+  count: number,
+  extraExcludeIds?: Set<string>
+): RadioStation[] => {
+  if (!pool || pool.length === 0) return [];
+  if (pool.length <= count) {
+    return [...pool].sort(() => Math.random() - 0.5);
+  }
+
+  const prevIds = new Set(previousList.map((st) => st.stationuuid));
+  const strictlyDifferent = pool.filter(
+    (st) => !prevIds.has(st.stationuuid) && !(extraExcludeIds && extraExcludeIds.has(st.stationuuid))
+  );
+
+  if (strictlyDifferent.length >= count) {
+    return [...strictlyDifferent].sort(() => Math.random() - 0.5).slice(0, count);
+  }
+
+  const notInPrevious = pool.filter((st) => !prevIds.has(st.stationuuid));
+  if (notInPrevious.length >= count) {
+    return [...notInPrevious].sort(() => Math.random() - 0.5).slice(0, count);
+  }
+
+  const selected = [...notInPrevious].sort(() => Math.random() - 0.5);
+  const selectedIds = new Set(selected.map((st) => st.stationuuid));
+  const remainder = pool
+    .filter((st) => !selectedIds.has(st.stationuuid))
+    .sort(() => Math.random() - 0.5)
+    .slice(0, count - selected.length);
+
+  return [...selected, ...remainder];
+};
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -164,15 +201,23 @@ const HomePage: React.FC = () => {
   const activeStation: RadioStation | null = currentStation || localActiveStation;
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
 
-  // States principais
-  const [popularStations, setPopularStations] = useState<RadioStation[]>([]);
-  const [featuredStations, setFeaturedStations] = useState<RadioStation[]>([]);
+  // Pools completos e listas exibidas para Rádios do Brasil, Mais Ouvidas e Em Destaque
+  const [brazilPool, setBrazilPool] = useState<RadioStation[]>([]);
   const [brazilStations, setBrazilStations] = useState<RadioStation[]>([]);
+  const [isRefreshingBrazil, setIsRefreshingBrazil] = useState(false);
+
+  const [popularPool, setPopularPool] = useState<RadioStation[]>([]);
+  const [popularStations, setPopularStations] = useState<RadioStation[]>([]);
+  const [isRefreshingPopular, setIsRefreshingPopular] = useState(false);
+
+  const [featuredPool, setFeaturedPool] = useState<RadioStation[]>([]);
+  const [featuredStations, setFeaturedStations] = useState<RadioStation[]>([]);
+  const [isRefreshingFeatured, setIsRefreshingFeatured] = useState(false);
 
   // State para os Stories aleatórios
   const [stories, setStories] = useState(STORIES_DATA);
 
-  // Pool dinâmico vindo da API Radio Browser + 8 exibidas por vez
+  // Pool dinâmico vindo da API Radio Browser + 8 exibidas por vez ("Tocando agora nas rádios")
   const [playingNowPool, setPlayingNowPool] = useState<RadioStation[]>([]);
   const [playingNowList, setPlayingNowList] = useState<RadioStation[]>([]);
   const [loadingPlayingNow, setLoadingPlayingNow] = useState(true);
@@ -263,19 +308,67 @@ const HomePage: React.FC = () => {
       setIsRefreshingPlayingNow(true);
 
       setTimeout(() => {
-        setPlayingNowList((prevList) => {
-          const prevIds = new Set(prevList.map((item) => item.stationuuid));
-          const differentStations = playingNowPool.filter((item) => !prevIds.has(item.stationuuid));
-          const pool = differentStations.length >= 8 ? differentStations : playingNowPool;
-
-          return [...pool].sort(() => Math.random() - 0.5).slice(0, 8);
-        });
+        setPlayingNowList((prevList) => pickDifferentStations(playingNowPool, prevList, 8));
         setIsRefreshingPlayingNow(false);
       }, 250);
     }, 25000);
 
     return () => clearInterval(interval);
   }, [playingNowPool]);
+
+  // Atualização automática de "Rádios do Brasil" a cada 25 segundos (sempre rádios diferentes)
+  useEffect(() => {
+    if (brazilPool.length <= SECTION_DISPLAY_COUNT) return;
+
+    const interval = setInterval(() => {
+      setIsRefreshingBrazil(true);
+
+      setTimeout(() => {
+        setBrazilStations((prevList) =>
+          pickDifferentStations(brazilPool, prevList, SECTION_DISPLAY_COUNT)
+        );
+        setIsRefreshingBrazil(false);
+      }, 250);
+    }, 25000);
+
+    return () => clearInterval(interval);
+  }, [brazilPool]);
+
+  // Atualização automática de "Mais Ouvidas" a cada 25 segundos (sempre rádios diferentes)
+  useEffect(() => {
+    if (popularPool.length <= SECTION_DISPLAY_COUNT) return;
+
+    const interval = setInterval(() => {
+      setIsRefreshingPopular(true);
+
+      setTimeout(() => {
+        setPopularStations((prevList) =>
+          pickDifferentStations(popularPool, prevList, SECTION_DISPLAY_COUNT)
+        );
+        setIsRefreshingPopular(false);
+      }, 250);
+    }, 25000);
+
+    return () => clearInterval(interval);
+  }, [popularPool]);
+
+  // Atualização automática de "Em Destaque" a cada 25 segundos (sempre rádios diferentes)
+  useEffect(() => {
+    if (featuredPool.length <= SECTION_DISPLAY_COUNT) return;
+
+    const interval = setInterval(() => {
+      setIsRefreshingFeatured(true);
+
+      setTimeout(() => {
+        setFeaturedStations((prevList) =>
+          pickDifferentStations(featuredPool, prevList, SECTION_DISPLAY_COUNT)
+        );
+        setIsRefreshingFeatured(false);
+      }, 250);
+    }, 25000);
+
+    return () => clearInterval(interval);
+  }, [featuredPool]);
 
   // Função para limpar a busca de Tags
   const clearTagSearch = () => {
@@ -403,6 +496,143 @@ const HomePage: React.FC = () => {
     return station.state ? `Transmissão ao vivo • ${station.state}` : 'Programação ao vivo • Brasil';
   };
 
+  // Renderizador reutilizável dos cards em quadradinhos (mobile e desktop) com player integrado ao clicar
+  const renderInteractiveCardsGrid = (
+    stationsList: RadioStation[],
+    isLoadingList: boolean,
+    emptyText: string,
+    skeletonCount = 8,
+    extraGridClass = ''
+  ) => {
+    if (isLoadingList) {
+      return (
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+          {Array.from({ length: skeletonCount }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-2xl p-2.5 sm:p-3.5 border border-gray-100 shadow-sm flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3.5 animate-pulse"
+            >
+              <div className="w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl bg-gray-200 flex-shrink-0" />
+              <div className="w-full flex-1 space-y-2">
+                <div className="h-3 bg-gray-200 rounded w-1/2" />
+                <div className="h-4 bg-gray-200 rounded w-3/4" />
+                <div className="h-3 bg-gray-200 rounded w-2/3" />
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (!stationsList || stationsList.length === 0) {
+      return (
+        <div className="bg-white rounded-2xl p-6 border border-gray-100 text-center text-sm text-gray-500">
+          {emptyText}
+        </div>
+      );
+    }
+
+    return (
+      <div className={`grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 ${extraGridClass}`}>
+        {stationsList.map((station) => {
+          const isSelected = activeStation?.stationuuid === station.stationuuid;
+          const isStationPlaying = isSelected && isAudioPlaying;
+          const isStationBuffering =
+            localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
+
+          return (
+            <div
+              key={station.stationuuid}
+              onClick={(e) => handlePlayNowClick(station, e)}
+              className={`group rounded-2xl p-2.5 sm:p-3.5 border transition-all duration-300 cursor-pointer flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3.5 ${
+                isSelected
+                  ? 'bg-green-50/70 border-green-500 ring-2 ring-green-400/50 shadow-md'
+                  : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
+              }`}
+            >
+              {/* Capa Quadrada + Overlay Play */}
+              <div className="relative w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
+                <img
+                  src={station.favicon || FALLBACK_RADIO_LOGO}
+                  alt={station.name}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                  }}
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                />
+                <div
+                  className={`absolute inset-0 transition-opacity flex items-center justify-center ${
+                    isSelected
+                      ? 'bg-green-900/55 opacity-100'
+                      : 'bg-black/45 opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  {isStationBuffering ? (
+                    <Loader2 className="w-6 h-6 text-white animate-spin" />
+                  ) : isStationPlaying ? (
+                    <Pause className="w-6 h-6 text-white fill-white" />
+                  ) : (
+                    <Play className="w-6 h-6 text-white fill-white ml-0.5" />
+                  )}
+                </div>
+              </div>
+
+              {/* Informações da Rádio + Botão Play */}
+              <div className="flex items-center justify-between gap-2 flex-1 min-w-0">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                    <span className="text-[10px] sm:text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse flex-shrink-0"></span>
+                      {station.state || station.country || 'Brasil'}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] text-gray-400 whitespace-nowrap">
+                      {isStationPlaying
+                        ? 'Ouvindo'
+                        : station.bitrate
+                        ? `${station.bitrate} kbps`
+                        : 'Ao vivo'}
+                    </span>
+                  </div>
+                  <h3
+                    className={`text-xs sm:text-sm font-bold truncate transition-colors ${
+                      isSelected ? 'text-green-800' : 'text-gray-900 group-hover:text-green-700'
+                    }`}
+                  >
+                    {station.name.trim()}
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
+                    <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
+                    {formatStationSubtitle(station)}
+                  </p>
+                </div>
+
+                {/* Botão Dedicado de Play/Pause do Player */}
+                <button
+                  type="button"
+                  aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
+                  onClick={(e) => handlePlayNowClick(station, e)}
+                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all shadow-sm active:scale-90 ${
+                    isStationPlaying
+                      ? 'bg-green-600 text-white hover:bg-green-700'
+                      : 'bg-green-100 text-green-700 group-hover:bg-green-600 group-hover:text-white'
+                  }`}
+                >
+                  {isStationBuffering ? (
+                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                  ) : isStationPlaying ? (
+                    <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   // Função para lidar com clique em "Explore por gênero"
   const handleGenreClick = async (genre: { name: string; tag: string }) => {
     if (selectedGenre?.tag === genre.tag) {
@@ -490,20 +720,34 @@ const HomePage: React.FC = () => {
     const loadStations = async () => {
       setLoadingPopular(true);
       try {
-        const cached = getFromCache('popularStations');
-        if (cached && cached.length > 0) {
-          setPopularStations(cached.slice(0, 24));
-          const featured = [...cached].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured.slice(0, 24));
-        } else {
-          const data = await fetchStations({}, 24);
-          const shuffled = [...data].sort(() => Math.random() - 0.5);
-          setPopularStations(shuffled);
+        let poolData: RadioStation[] | null = getFromCache('popularStationsPool60');
 
-          const featured = [...data].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured);
+        if (!poolData || poolData.length === 0) {
+          poolData = await fetchStations({}, 60);
+          if (poolData && poolData.length > 0) {
+            saveToCache('popularStationsPool60', poolData);
+          }
+        }
 
-          saveToCache('popularStations', data);
+        if (poolData && poolData.length > 0) {
+          const validPool = poolData.filter((st) => st && st.name && (st.url_resolved || st.url));
+          const initialPopular = [...validPool]
+            .sort(() => Math.random() - 0.5)
+            .slice(0, SECTION_DISPLAY_COUNT);
+          const initialPopularIds = new Set(initialPopular.map((st) => st.stationuuid));
+
+          const initialFeatured = pickDifferentStations(
+            validPool,
+            [],
+            SECTION_DISPLAY_COUNT,
+            initialPopularIds
+          );
+
+          setPopularPool(validPool);
+          setPopularStations(initialPopular);
+
+          setFeaturedPool(validPool);
+          setFeaturedStations(initialFeatured);
         }
       } catch (err) {
         console.error('Erro ao carregar estações:', err);
@@ -515,14 +759,21 @@ const HomePage: React.FC = () => {
     const loadBrazilStations = async () => {
       setLoadingBrazil(true);
       try {
-        const cached = getFromCache('brazilStations');
-        if (cached && cached.length > 0) {
-          setBrazilStations(cached.slice(0, 24));
-        } else {
-          const data = await fetchStations({ country: 'Brazil' }, 24);
-          const shuffled = [...data].sort(() => Math.random() - 0.5);
-          setBrazilStations(shuffled);
-          saveToCache('brazilStations', shuffled);
+        let poolData: RadioStation[] | null = getFromCache('brazilStationsPool60');
+
+        if (!poolData || poolData.length === 0) {
+          poolData = await fetchStations({ country: 'Brazil' }, 60);
+          if (poolData && poolData.length > 0) {
+            saveToCache('brazilStationsPool60', poolData);
+          }
+        }
+
+        if (poolData && poolData.length > 0) {
+          const validPool = poolData.filter((st) => st && st.name && (st.url_resolved || st.url));
+          setBrazilPool(validPool);
+          setBrazilStations(
+            [...validPool].sort(() => Math.random() - 0.5).slice(0, SECTION_DISPLAY_COUNT)
+          );
         }
       } catch (err) {
         console.error('Erro ao carregar rádios do Brasil:', err);
@@ -683,7 +934,6 @@ const HomePage: React.FC = () => {
               title: 'Alvorada 94,9',
               text: 'Você sabe porque ouve',
             },
-            
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
@@ -808,122 +1058,12 @@ const HomePage: React.FC = () => {
           </div>
         )}
 
-        {loadingPlayingNow ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
-            {Array.from({ length: 8 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm flex items-center gap-3.5 animate-pulse"
-              >
-                <div className="w-14 h-14 rounded-xl bg-gray-200 flex-shrink-0" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-3 bg-gray-200 rounded w-1/2" />
-                  <div className="h-4 bg-gray-200 rounded w-3/4" />
-                  <div className="h-3 bg-gray-200 rounded w-2/3" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div
-            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4 transition-opacity duration-300 ${
-              isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'
-            }`}
-          >
-            {playingNowList.map((station) => {
-              const isSelected = activeStation?.stationuuid === station.stationuuid;
-              const isStationPlaying = isSelected && isAudioPlaying;
-              const isStationBuffering =
-                localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
-
-              return (
-                <div
-                  key={station.stationuuid}
-                  onClick={(e) => handlePlayNowClick(station, e)}
-                  className={`group rounded-2xl p-3.5 border transition-all duration-300 cursor-pointer flex items-center gap-3.5 ${
-                    isSelected
-                      ? 'bg-green-50/70 border-green-500 ring-2 ring-green-400/50 shadow-md'
-                      : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
-                  }`}
-                >
-                  {/* Capa + Overlay Play */}
-                  <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
-                    <img
-                      src={station.favicon || FALLBACK_RADIO_LOGO}
-                      alt={station.name}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                    />
-                    <div
-                      className={`absolute inset-0 transition-opacity flex items-center justify-center ${
-                        isSelected
-                          ? 'bg-green-900/55 opacity-100'
-                          : 'bg-black/45 opacity-0 group-hover:opacity-100'
-                      }`}
-                    >
-                      {isStationBuffering ? (
-                        <Loader2 className="w-6 h-6 text-white animate-spin" />
-                      ) : isStationPlaying ? (
-                        <Pause className="w-6 h-6 text-white fill-white" />
-                      ) : (
-                        <Play className="w-6 h-6 text-white fill-white ml-0.5" />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Informações da Rádio */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span className="text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
-                        {station.state || 'Brasil'}
-                      </span>
-                      <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                        {isStationPlaying
-                          ? 'Ouvindo'
-                          : station.bitrate
-                          ? `${station.bitrate} kbps`
-                          : 'Ao vivo'}
-                      </span>
-                    </div>
-                    <h3
-                      className={`text-sm font-bold truncate transition-colors ${
-                        isSelected ? 'text-green-800' : 'text-gray-900 group-hover:text-green-700'
-                      }`}
-                    >
-                      {station.name.trim()}
-                    </h3>
-                    <p className="text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
-                      <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
-                      {formatStationSubtitle(station)}
-                    </p>
-                  </div>
-
-                  {/* Botão Dedicado de Play/Pause do Player */}
-                  <button
-                    type="button"
-                    aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
-                    onClick={(e) => handlePlayNowClick(station, e)}
-                    className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all shadow-sm active:scale-90 ${
-                      isStationPlaying
-                        ? 'bg-green-600 text-white hover:bg-green-700'
-                        : 'bg-green-100 text-green-700 group-hover:bg-green-600 group-hover:text-white'
-                    }`}
-                  >
-                    {isStationBuffering ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : isStationPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+        {renderInteractiveCardsGrid(
+          playingNowList,
+          loadingPlayingNow,
+          'Nenhuma rádio ao vivo disponível no momento.',
+          8,
+          `transition-opacity duration-300 ${isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'}`
         )}
       </section>
 
@@ -1137,12 +1277,27 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* RÁDIOS DO BRASIL */}
-      <section className="mb-10">
-        <div className="flex items-center justify-between mb-4 md:mb-6 px-4">
-          <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
-            <Globe className="text-green-600 mr-2 w-6 h-6 md:w-8 md:h-8" /> Rádios do Brasil
-          </h2>
+      {/* ===================================================================== */}
+      {/* SEÇÃO 4: RÁDIOS DO BRASIL (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)  */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="flex items-center justify-between mb-4 md:mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-green-100 text-green-600">
+              <Globe className="w-5 h-5 md:w-6 md:h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2">
+                Rádios do Brasil
+                <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
+                  Nacional
+                </span>
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500">
+                Clique em qualquer emissora brasileira para ouvir ao vivo agora
+              </p>
+            </div>
+          </div>
           <button
             onClick={() => navigate('/countries/Brazil')}
             className="text-xs md:text-sm font-semibold text-green-600 hover:text-green-800 transition"
@@ -1150,19 +1305,37 @@ const HomePage: React.FC = () => {
             Ver todas
           </button>
         </div>
-        <StationList
-          stations={brazilStations}
-          isLoading={loadingBrazil}
-          emptyMessage="Nenhuma estação brasileira disponível no momento."
-        />
+
+        {renderInteractiveCardsGrid(
+          brazilStations,
+          loadingBrazil,
+          'Nenhuma estação brasileira disponível no momento.',
+          SECTION_DISPLAY_COUNT,
+          `transition-opacity duration-300 ${isRefreshingBrazil ? 'opacity-40' : 'opacity-100'}`
+        )}
       </section>
 
-      {/* ESTAÇÕES POPULARES */}
-      <section className="mb-10">
-        <div className="flex items-center justify-between mb-4 md:mb-6 px-4">
-          <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
-            <TrendingUp className="text-yellow-500 mr-2 w-6 h-6 md:w-8 md:h-8" /> Mais Ouvidas
-          </h2>
+      {/* ===================================================================== */}
+      {/* SEÇÃO 5: MAIS OUVIDAS (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)      */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="flex items-center justify-between mb-4 md:mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-yellow-100 text-yellow-600">
+              <TrendingUp className="w-5 h-5 md:w-6 md:h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2">
+                Mais Ouvidas
+                <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700 border border-yellow-200 uppercase tracking-wider">
+                  Top Rádios
+                </span>
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500">
+                As emissoras mais sintonizadas pelos ouvintes — clique para tocar
+              </p>
+            </div>
+          </div>
           <button
             onClick={() => navigate('/browse')}
             className="text-xs md:text-sm font-semibold text-yellow-600 hover:text-yellow-800 transition"
@@ -1170,25 +1343,46 @@ const HomePage: React.FC = () => {
             Ver todas
           </button>
         </div>
-        <StationList
-          stations={popularStations}
-          isLoading={loadingPopular}
-          emptyMessage="Carregando estações populares..."
-        />
+
+        {renderInteractiveCardsGrid(
+          popularStations,
+          loadingPopular,
+          'Carregando estações populares...',
+          SECTION_DISPLAY_COUNT,
+          `transition-opacity duration-300 ${isRefreshingPopular ? 'opacity-40' : 'opacity-100'}`
+        )}
       </section>
 
-      {/* ESTAÇÕES EM DESTAQUE */}
-      <section className="mb-10">
-        <div className="flex items-center justify-between mb-4 md:mb-6 px-4">
-          <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
-            <Star className="text-red-500 mr-2 w-6 h-6 md:w-8 md:h-8" /> Em Destaque
-          </h2>
+      {/* ===================================================================== */}
+      {/* SEÇÃO 6: EM DESTAQUE (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)       */}
+      {/* ===================================================================== */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
+        <div className="flex items-center justify-between mb-4 md:mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-red-100 text-red-500">
+              <Star className="w-5 h-5 md:w-6 md:h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2">
+                Em Destaque
+                <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-600 border border-red-200 uppercase tracking-wider">
+                  Seleção
+                </span>
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500">
+                Estações selecionadas em destaque com player integrado ao clicar
+              </p>
+            </div>
+          </div>
         </div>
-        <StationList
-          stations={featuredStations}
-          isLoading={loadingPopular}
-          emptyMessage="Nenhuma estação em destaque agora."
-        />
+
+        {renderInteractiveCardsGrid(
+          featuredStations,
+          loadingPopular,
+          'Nenhuma estação em destaque agora.',
+          SECTION_DISPLAY_COUNT,
+          `transition-opacity duration-300 ${isRefreshingFeatured ? 'opacity-40' : 'opacity-100'}`
+        )}
       </section>
 
       {/* ESTAÇÕES RECENTES */}
