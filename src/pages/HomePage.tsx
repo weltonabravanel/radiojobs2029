@@ -491,19 +491,19 @@ const HomePage: React.FC = () => {
       setLoadingPopular(true);
       try {
         const cached = getFromCache('popularStations');
-        if (cached && cached.length > 0) {
-          setPopularStations(cached.slice(8));
+        if (cached && cached.length >= 16) {
+          setPopularStations(cached.slice(0, 16));
           const featured = [...cached].sort(() => Math.random() - 0.5);
           setFeaturedStations(featured.slice(0, 8));
         } else {
-          const data = await fetchStations(8);
-          const shuffled = [...data].sort(() => Math.random() - 0.5);
-          setPopularStations(shuffled);
+          const data = await fetchStations({}, 16);
+          const top16 = data.slice(0, 16);
+          setPopularStations(top16);
 
           const featured = [...data].sort(() => Math.random() - 0.5);
-          setFeaturedStations(featured);
+          setFeaturedStations(featured.slice(0, 8));
 
-          saveToCache('popularStations', data);
+          saveToCache('popularStations', top16);
         }
       } catch (err) {
         console.error('Erro ao carregar estações:', err);
@@ -683,7 +683,6 @@ const HomePage: React.FC = () => {
               title: 'Alvorada 94,9',
               text: 'Você sabe porque ouve',
             },
-            
           ].map((slide, index) => (
             <SwiperSlide key={index}>
               <a
@@ -1157,7 +1156,7 @@ const HomePage: React.FC = () => {
         />
       </section>
 
-      {/* ESTAÇÕES POPULARES */}
+      {/* ESTAÇÕES POPULARES (16 RÁDIOS MAIS OUVIDAS - SEM ALEATORIEDADE) */}
       <section className="mb-10">
         <div className="flex items-center justify-between mb-4 md:mb-6 px-4">
           <h2 className="text-xl md:text-3xl font-bold flex items-center text-gray-900">
@@ -1171,7 +1170,7 @@ const HomePage: React.FC = () => {
           </button>
         </div>
         <StationList
-          stations={popularStations}
+          stations={popularStations.slice(0, 16)}
           isLoading={loadingPopular}
           emptyMessage="Carregando estações populares..."
         />
