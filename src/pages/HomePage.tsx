@@ -466,7 +466,6 @@ const HomePage: React.FC = () => {
     if (typeof playStation === 'function') {
       try {
         await playStation(station);
-        // Se o RadioContext não tiver element de áudio ativo ou não atualizar currentStation, ativa o player embutido
         setTimeout(() => {
           const hasGlobalAudio = document.querySelector('audio:not(#home-fallback-audio)');
           if (!hasGlobalAudio) {
@@ -496,7 +495,118 @@ const HomePage: React.FC = () => {
     return station.state ? `Transmissão ao vivo • ${station.state}` : 'Programação ao vivo • Brasil';
   };
 
-  // Renderizador reutilizável dos cards em quadradinhos (mobile e desktop) com player integrado ao clicar
+  // Grade exclusiva em quadradinhos (estilo tile quadrado) para a seção "Mais Ouvidas"
+  const renderSquareTilesGrid = (
+    stationsList: RadioStation[],
+    isLoadingList: boolean,
+    emptyText: string,
+    skeletonCount = SECTION_DISPLAY_COUNT,
+    extraGridClass = ''
+  ) => {
+    if (isLoadingList) {
+      return (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
+          {Array.from({ length: skeletonCount }).map((_, idx) => (
+            <div
+              key={idx}
+              className="aspect-square rounded-2xl bg-gray-200 animate-pulse border border-gray-100 shadow-sm"
+            />
+          ))}
+        </div>
+      );
+    }
+
+    if (!stationsList || stationsList.length === 0) {
+      return (
+        <div className="bg-white rounded-2xl p-6 border border-gray-100 text-center text-sm text-gray-500">
+          {emptyText}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4 ${extraGridClass}`}
+      >
+        {stationsList.map((station) => {
+          const isSelected = activeStation?.stationuuid === station.stationuuid;
+          const isStationPlaying = isSelected && isAudioPlaying;
+          const isStationBuffering =
+            localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
+
+          return (
+            <div
+              key={station.stationuuid}
+              onClick={(e) => handlePlayNowClick(station, e)}
+              className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border transition-all duration-300 shadow-sm hover:shadow-xl bg-gray-900 ${
+                isSelected
+                  ? 'border-yellow-400 ring-2 ring-yellow-400/70'
+                  : 'border-gray-200/80 hover:border-yellow-400'
+              }`}
+            >
+              <img
+                src={station.favicon || FALLBACK_RADIO_LOGO}
+                alt={station.name}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                }}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+
+              {/* Gradiente inferior para legibilidade do nome da rádio */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/25" />
+
+              {/* Badge superior (Ao vivo / UF) */}
+              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/60 text-yellow-300 backdrop-blur-xs truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse flex-shrink-0" />
+                  {station.state || 'BR'}
+                </span>
+
+                {isStationPlaying && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-green-600 text-white shadow-xs">
+                    Tocando
+                  </span>
+                )}
+              </div>
+
+              {/* Botão central de Play/Pause */}
+              <button
+                type="button"
+                aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
+                onClick={(e) => handlePlayNowClick(station, e)}
+                className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
+                  isSelected
+                    ? 'bg-yellow-400 text-gray-950 scale-100 opacity-100'
+                    : 'bg-white/95 text-gray-900 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 group-hover:scale-105'
+                }`}
+              >
+                {isStationBuffering ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : isStationPlaying ? (
+                  <Pause className="w-5 h-5 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                )}
+              </button>
+
+              {/* Rodapé do quadradinho com nome da emissora */}
+              <div className="absolute bottom-0 inset-x-0 p-2.5 sm:p-3 text-left">
+                <h3 className="text-xs sm:text-sm font-bold text-white truncate drop-shadow-xs">
+                  {station.name.trim()}
+                </h3>
+                <p className="text-[10px] sm:text-[11px] text-gray-200/85 truncate capitalize mt-0.5">
+                  {formatStationSubtitle(station)}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado ao clicar
   const renderInteractiveCardsGrid = (
     stationsList: RadioStation[],
     isLoadingList: boolean,
@@ -1278,7 +1388,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 4: RÁDIOS DO BRASIL (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)  */}
+      {/* SEÇÃO 4: RÁDIOS DO BRASIL                                             */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -1316,7 +1426,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 5: MAIS OUVIDAS (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)      */}
+      {/* SEÇÃO 5: MAIS OUVIDAS (SOMENTE ESTA SEÇÃO EM QUADRADINHOS)            */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -1344,7 +1454,7 @@ const HomePage: React.FC = () => {
           </button>
         </div>
 
-        {renderInteractiveCardsGrid(
+        {renderSquareTilesGrid(
           popularStations,
           loadingPopular,
           'Carregando estações populares...',
@@ -1354,7 +1464,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 6: EM DESTAQUE (QUADRADINHOS + ROTAÇÃO A CADA 25 SEGUNDOS)       */}
+      {/* SEÇÃO 6: EM DESTAQUE                                                  */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
