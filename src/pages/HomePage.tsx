@@ -17,10 +17,10 @@ import {
   Volume2,
   VolumeX,
   Loader2,
-  Share2,
   Check,
   ThumbsUp,
   ThumbsDown,
+  ExternalLink,
 } from 'lucide-react';
 import StationList from '../components/StationList';
 import { useRadio } from '../contexts/RadioContext';
@@ -31,6 +31,14 @@ import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
 import { Navigation, Pagination, Autoplay } from 'swiper/modules';
+
+// Estende a tipagem para garantir acesso a homepage, city e state vindos da API Radio Browser
+interface ExtendedRadioStation extends RadioStation {
+  homepage?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+}
 
 // Constantes oficiais da Rádio Jobs para compartilhamento
 const SITE_SHARE_URL = 'https://www.radiojobs.com.br';
@@ -77,7 +85,7 @@ const STORIES_DATA = [
   { name: 'Rádio FM O Dia', logo: 'https://img.radios.com.br/radio/lg/radio229211_1706128532.jpeg', url: 'https://macae.fmodia.com.br/' },
   { name: 'Super Rádio Tupi', logo: 'https://img.radios.com.br/radio/lg/radio14215_1732190432.png', url: 'https://www.tupi.fm/' },
   { name: 'Rádio Nativa', logo: 'https://img.radios.com.br/radio/lg/radio14040_1677589865.png', url: 'https://www.band.com.br/radios/nativa/sao-paulo' },
-  { name: 'Rádio Kboing', logo: 'https://img.radios.com.br/radio/lg/radio29604_1653915617.jpg', url: ' https://www.kboingfm.com.br' },
+  { name: 'Rádio Kboing', logo: 'https://img.radios.com.br/radio/lg/radio29604_1653915617.jpg', url: 'https://www.kboingfm.com.br' },
   { name: 'Rádio Melodia', logo: 'https://img.radios.com.br/radio/lg/radio13848_1439401456.jpg', url: 'http://www.melodia.com.br/' },
   { name: 'Web Vintage Radio', logo: 'https://img.radios.com.br/radio/lg/radio61905_1558962314.jpg', url: 'https://www.sistemavintage.com/' },
 ];
@@ -156,14 +164,126 @@ interface StationReactionData {
   userReaction: 'like' | 'dislike' | null;
 }
 
-// Gera números fictícios iniciais de curtidas e descurtidas de forma determinística por rádio (sem ficar subindo aleatoriamente)
+// ============================================================================
+// HELPERS DE LOCALIZAÇÃO (CIDADE/ESTADO) E SITE OFICIAL DA RÁDIO (RADIO BROWSER)
+// ============================================================================
+
+const normalizeHomepageUrl = (url?: string): string | null => {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.includes('.') && !trimmed.includes(' ')) {
+    return `https://${trimmed}`;
+  }
+  return null;
+};
+
+const formatDisplayDomain = (url?: string): string => {
+  const normalized = normalizeHomepageUrl(url);
+  if (!normalized) return '';
+  try {
+    return new URL(normalized).hostname.replace(/^www\./i, '');
+  } catch {
+    return normalized.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+  }
+};
+
+const formatStationLocation = (station?: ExtendedRadioStation | null): string => {
+  if (!station) return 'Brasil';
+  const city = station.city?.trim();
+  const state = station.state?.trim();
+  const country = station.country?.trim();
+
+  if (city && state && city.toLowerCase() !== state.toLowerCase()) {
+    return `${city} - ${state}`;
+  }
+  if (city) return city;
+  if (state) return state;
+  if (country) return country;
+  return 'Brasil';
+};
+
+// Consulta os 3 mirrors do Radio Browser (de2, de1, fi1) com fallback automático
+const queryRadioBrowserWithFallback = async <T,>(pathWithQuery: string): Promise<T | null> => {
+  const mirrors = [...RADIO_BROWSER_MIRRORS];
+  for (const baseUrl of mirrors) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
+
+      const response = await fetch(`${baseUrl}${pathWithQuery}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timeoutId);
+
+      if (!response.ok) continue;
+      return (await response.json()) as T;
+    } catch (err) {
+      console.warn(`Mirror ${baseUrl} falhou para ${pathWithQuery}, tentando próximo...`, err);
+    }
+  }
+  return null;
+};
+
+// Busca detalhes completos (homepage, city, state) por lista de UUIDs diretamente no Radio Browser
+const fetchStationDetailsByUuids = async (
+  uuids: string[]
+): Promise<Record<string, ExtendedRadioStation>> => {
+  const cleanUuids = Array.from(new Set(uuids.filter(Boolean)));
+  if (cleanUuids.length === 0) return {};
+
+  const data = await queryRadioBrowserWithFallback<ExtendedRadioStation[]>(
+    `/stations/byuuid?uuids=${encodeURIComponent(cleanUuids.join(','))}`
+  );
+
+  const map: Record<string, ExtendedRadioStation> = {};
+  if (Array.isArray(data)) {
+    for (const item of data) {
+      if (item && item.stationuuid) {
+        map[item.stationuuid] = item;
+      }
+    }
+  }
+  return map;
+};
+
+// Garante que qualquer lista de rádios tenha homepage, city e state preenchidos via Radio Browser
+const enrichStationsWithRadioBrowser = async (
+  stations: ExtendedRadioStation[]
+): Promise<ExtendedRadioStation[]> => {
+  if (!stations || stations.length === 0) return [];
+
+  const missingUuids = stations
+    .filter((st) => st.stationuuid && (!st.homepage || !st.city || !st.state))
+    .map((st) => st.stationuuid);
+
+  if (missingUuids.length === 0) return stations;
+
+  const detailsMap = await fetchStationDetailsByUuids(missingUuids);
+
+  return stations.map((st) => {
+    const remote = detailsMap[st.stationuuid];
+    if (!remote) return st;
+    return {
+      ...st,
+      homepage: st.homepage?.trim() || remote.homepage?.trim() || '',
+      city: st.city?.trim() || remote.city?.trim() || '',
+      state: st.state?.trim() || remote.state?.trim() || '',
+      country: st.country?.trim() || remote.country?.trim() || 'Brazil',
+    };
+  });
+};
+
+// Gera números fictícios iniciais de curtidas e descurtidas de forma determinística por rádio
 const generateInitialStationReactions = (stationuuid: string): StationReactionData => {
   let hash = 0;
   for (let i = 0; i < stationuuid.length; i++) {
     hash = (hash * 31 + stationuuid.charCodeAt(i)) >>> 0;
   }
-  const likes = 140 + (hash % 4850); // Entre 140 e 4.989 curtidas fictícias fixas
-  const dislikes = 2 + ((hash >> 4) % 48); // Entre 2 e 49 descurtidas fictícias fixas
+  const likes = 140 + (hash % 4850);
+  const dislikes = 2 + ((hash >> 4) % 48);
   return {
     likes,
     dislikes,
@@ -171,7 +291,6 @@ const generateInitialStationReactions = (stationuuid: string): StationReactionDa
   };
 };
 
-// Formata números grandes de curtidas (ex: 1250 -> 1,2 mil)
 const formatReactionCount = (count: number): string => {
   if (count >= 1000) {
     return `${(count / 1000).toFixed(1).replace('.', ',')}k`;
@@ -179,8 +298,8 @@ const formatReactionCount = (count: number): string => {
   return String(count);
 };
 
-// Atualiza dinamicamente as meta tags Open Graph / Twitter da página para exibição com logo
-const updateSocialMetaTags = (station?: RadioStation | null) => {
+// Atualiza dinamicamente as meta tags Open Graph / Twitter da página
+const updateSocialMetaTags = (station?: ExtendedRadioStation | null) => {
   const stationName = station?.name?.trim() || 'Rádio Jobs';
   const stationLogo =
     station?.favicon && station.favicon.startsWith('http')
@@ -198,7 +317,7 @@ const updateSocialMetaTags = (station?: RadioStation | null) => {
     : 'Rádio Jobs - Ouça rádios brasileiras ao vivo';
 
   const description = station
-    ? `Sintonize agora ${stationName} ao vivo gratuitamente em www.radiojobs.com.br`
+    ? `Sintonize agora ${stationName} (${formatStationLocation(station)}) ao vivo gratuitamente em www.radiojobs.com.br`
     : 'Ouça as melhores rádios do Brasil e do mundo ao vivo em www.radiojobs.com.br';
 
   const setMeta = (attr: 'property' | 'name', key: string, content: string) => {
@@ -236,7 +355,7 @@ const loadImageForCanvas = (src: string): Promise<HTMLImageElement | null> =>
     img.src = src;
   });
 
-// Gera e baixa um card PNG personalizado (Logo Rádio Jobs + Logo da Rádio + www.radiojobs.com.br) para Instagram
+// Gera e baixa um card PNG personalizado para Instagram
 const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: string) => {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
@@ -244,7 +363,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // Fundo degradê escuro moderno
   const bgGradient = ctx.createLinearGradient(0, 0, 1080, 1080);
   bgGradient.addColorStop(0, '#064e3b');
   bgGradient.addColorStop(0.5, '#0f172a');
@@ -252,7 +370,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
   ctx.fillStyle = bgGradient;
   ctx.fillRect(0, 0, 1080, 1080);
 
-  // Moldura dourada
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 10;
   ctx.strokeRect(36, 36, 1008, 1008);
@@ -262,7 +379,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
     loadImageForCanvas(stationLogoUrl),
   ]);
 
-  // Logo Rádio Jobs no topo
   if (brandImg) {
     ctx.save();
     ctx.beginPath();
@@ -272,7 +388,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
     ctx.restore();
   }
 
-  // Badge AO VIVO
   ctx.fillStyle = '#16a34a';
   ctx.beginPath();
   ctx.roundRect(410, 230, 260, 48, 24);
@@ -282,7 +397,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
   ctx.textAlign = 'center';
   ctx.fillText('● OUVINDO AO VIVO', 540, 262);
 
-  // Logo central da rádio que está tocando
   ctx.save();
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
@@ -296,7 +410,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
   }
   ctx.restore();
 
-  // Nome da rádio
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 48px sans-serif';
   ctx.textAlign = 'center';
@@ -304,7 +417,6 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
     stationName.length > 26 ? `${stationName.slice(0, 25)}...` : stationName;
   ctx.fillText(truncatedName, 540, 775);
 
-  // Chamada + Link oficial www.radiojobs.com.br
   ctx.fillStyle = '#facc15';
   ctx.font = 'bold 34px sans-serif';
   ctx.fillText('Ouça grátis agora em:', 540, 855);
@@ -326,11 +438,11 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
 
 // Seleciona aleatoriamente `count` rádios diferentes das que estavam sendo exibidas antes
 const pickDifferentStations = (
-  pool: RadioStation[],
-  previousList: RadioStation[],
+  pool: ExtendedRadioStation[],
+  previousList: ExtendedRadioStation[],
   count: number,
   extraExcludeIds?: Set<string>
-): RadioStation[] => {
+): ExtendedRadioStation[] => {
   if (!pool || pool.length === 0) return [];
   if (pool.length <= count) {
     return [...pool].sort(() => Math.random() - 0.5);
@@ -402,17 +514,20 @@ const HomePage: React.FC = () => {
 
   // States do player integrado / fallback direto para garantir reprodução imediata
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [localActiveStation, setLocalActiveStation] = useState<RadioStation | null>(null);
+  const [localActiveStation, setLocalActiveStation] = useState<ExtendedRadioStation | null>(null);
   const [localIsPlaying, setLocalIsPlaying] = useState(false);
   const [localIsBuffering, setLocalIsBuffering] = useState(false);
   const [localVolume, setLocalVolume] = useState(0.85);
   const [localMuted, setLocalMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Toast de confirmação ao compartilhar (especialmente útil para Instagram)
+  // Detalhes enriquecidos da rádio que está tocando (site oficial, cidade e estado via Radio Browser)
+  const [resolvedCurrentDetails, setResolvedCurrentDetails] = useState<ExtendedRadioStation | null>(null);
+
+  // Toast de confirmação ao compartilhar
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
-  // Estado persistente de Curtir / Descurtir por estação (números fictícios fixos + interação manual do usuário)
+  // Estado persistente de Curtir / Descurtir por estação
   const [stationReactions, setStationReactions] = useState<Record<string, StationReactionData>>(() => {
     try {
       const saved = localStorage.getItem('radiojobs_station_reactions_v1');
@@ -422,7 +537,6 @@ const HomePage: React.FC = () => {
     }
   });
 
-  // Obtém os dados de curtidas/descurtidas de uma rádio (gerando o valor fictício uma única vez se ainda não existir)
   const getStationReaction = useCallback(
     (stationuuid: string): StationReactionData => {
       if (stationReactions[stationuuid]) {
@@ -433,7 +547,6 @@ const HomePage: React.FC = () => {
     [stationReactions]
   );
 
-  // Manipula o clique manual nos botões Curtir e Descurtir (apenas incrementa/decrementa no clique do usuário)
   const handleToggleReaction = useCallback(
     (stationuuid: string, type: 'like' | 'dislike', e: React.MouseEvent) => {
       e.stopPropagation();
@@ -443,16 +556,13 @@ const HomePage: React.FC = () => {
         let { likes, dislikes, userReaction } = current;
 
         if (userReaction === type) {
-          // Desfaz a reação atual
           if (type === 'like') likes = Math.max(0, likes - 1);
           if (type === 'dislike') dislikes = Math.max(0, dislikes - 1);
           userReaction = null;
         } else {
-          // Remove reação oposta se houver
           if (userReaction === 'like') likes = Math.max(0, likes - 1);
           if (userReaction === 'dislike') dislikes = Math.max(0, dislikes - 1);
 
-          // Aplica a nova reação
           if (type === 'like') likes += 1;
           if (type === 'dislike') dislikes += 1;
           userReaction = type;
@@ -476,8 +586,58 @@ const HomePage: React.FC = () => {
   );
 
   // Rádio ativa efetiva (prioriza o RadioContext se existir, senão usa o player local embutido)
-  const activeStation: RadioStation | null = currentStation || localActiveStation;
+  const baseActiveStation: ExtendedRadioStation | null = currentStation || localActiveStation;
+  const activeStation: ExtendedRadioStation | null = baseActiveStation
+    ? {
+        ...baseActiveStation,
+        homepage:
+          baseActiveStation.homepage ||
+          (resolvedCurrentDetails?.stationuuid === baseActiveStation.stationuuid
+            ? resolvedCurrentDetails.homepage
+            : ''),
+        city:
+          baseActiveStation.city ||
+          (resolvedCurrentDetails?.stationuuid === baseActiveStation.stationuuid
+            ? resolvedCurrentDetails.city
+            : ''),
+        state:
+          baseActiveStation.state ||
+          (resolvedCurrentDetails?.stationuuid === baseActiveStation.stationuuid
+            ? resolvedCurrentDetails.state
+            : ''),
+      }
+    : null;
+
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
+
+  // Sempre que a rádio ativa mudar, consulta os mirrors do Radio Browser (de2, de1, fi1) se faltar site, cidade ou estado
+  useEffect(() => {
+    if (!baseActiveStation?.stationuuid) {
+      setResolvedCurrentDetails(null);
+      return;
+    }
+
+    let cancelled = false;
+    const loadActiveDetails = async () => {
+      if (baseActiveStation.homepage && baseActiveStation.city && baseActiveStation.state) {
+        setResolvedCurrentDetails(baseActiveStation);
+        return;
+      }
+
+      const map = await fetchStationDetailsByUuids([baseActiveStation.stationuuid]);
+      if (!cancelled && map[baseActiveStation.stationuuid]) {
+        setResolvedCurrentDetails({
+          ...baseActiveStation,
+          ...map[baseActiveStation.stationuuid],
+        });
+      }
+    };
+
+    loadActiveDetails();
+    return () => {
+      cancelled = true;
+    };
+  }, [baseActiveStation?.stationuuid]);
 
   // Atualiza meta tags da página sempre que a rádio ativa mudar
   useEffect(() => {
@@ -485,24 +645,24 @@ const HomePage: React.FC = () => {
   }, [activeStation]);
 
   // Pools completos e listas exibidas para Rádios do Brasil, Mais Ouvidas e Em Destaque
-  const [brazilPool, setBrazilPool] = useState<RadioStation[]>([]);
-  const [brazilStations, setBrazilStations] = useState<RadioStation[]>([]);
+  const [brazilPool, setBrazilPool] = useState<ExtendedRadioStation[]>([]);
+  const [brazilStations, setBrazilStations] = useState<ExtendedRadioStation[]>([]);
   const [isRefreshingBrazil, setIsRefreshingBrazil] = useState(false);
 
-  const [popularPool, setPopularPool] = useState<RadioStation[]>([]);
-  const [popularStations, setPopularStations] = useState<RadioStation[]>([]);
+  const [popularPool, setPopularPool] = useState<ExtendedRadioStation[]>([]);
+  const [popularStations, setPopularStations] = useState<ExtendedRadioStation[]>([]);
   const [isRefreshingPopular, setIsRefreshingPopular] = useState(false);
 
-  const [featuredPool, setFeaturedPool] = useState<RadioStation[]>([]);
-  const [featuredStations, setFeaturedStations] = useState<RadioStation[]>([]);
+  const [featuredPool, setFeaturedPool] = useState<ExtendedRadioStation[]>([]);
+  const [featuredStations, setFeaturedStations] = useState<ExtendedRadioStation[]>([]);
   const [isRefreshingFeatured, setIsRefreshingFeatured] = useState(false);
 
   // State para os Stories aleatórios
   const [stories, setStories] = useState(STORIES_DATA);
 
   // Pool dinâmico vindo da API Radio Browser + 8 exibidas por vez ("Tocando agora nas rádios")
-  const [playingNowPool, setPlayingNowPool] = useState<RadioStation[]>([]);
-  const [playingNowList, setPlayingNowList] = useState<RadioStation[]>([]);
+  const [playingNowPool, setPlayingNowPool] = useState<ExtendedRadioStation[]>([]);
+  const [playingNowList, setPlayingNowList] = useState<ExtendedRadioStation[]>([]);
   const [loadingPlayingNow, setLoadingPlayingNow] = useState(true);
   const [isRefreshingPlayingNow, setIsRefreshingPlayingNow] = useState(false);
 
@@ -512,26 +672,25 @@ const HomePage: React.FC = () => {
 
   // States para busca por Tags (Topo)
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [tagStations, setTagStations] = useState<RadioStation[]>([]);
+  const [tagStations, setTagStations] = useState<ExtendedRadioStation[]>([]);
   const [loadingTag, setLoadingTag] = useState(false);
 
   // States para busca por Gênero ("Explore por gênero")
   const [selectedGenre, setSelectedGenre] = useState<{ name: string; tag: string } | null>(null);
-  const [genreStations, setGenreStations] = useState<RadioStation[]>([]);
+  const [genreStations, setGenreStations] = useState<ExtendedRadioStation[]>([]);
   const [loadingGenre, setLoadingGenre] = useState(false);
 
   // States para busca por Estado ("Rádios por estado")
   const [selectedState, setSelectedState] = useState<{ uf: string; name: string; query: string } | null>(null);
-  const [stateStations, setStateStations] = useState<RadioStation[]>([]);
+  const [stateStations, setStateStations] = useState<ExtendedRadioStation[]>([]);
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
 
-  // Função centralizada de compartilhamento (WhatsApp, Facebook, X, LinkedIn e Instagram)
-  // Sempre envia para www.radiojobs.com.br levando a logo da Rádio Jobs + logo da rádio ouvida
+  // Função centralizada de compartilhamento
   const handleShareStation = useCallback(
     async (
       platform: SocialPlatform,
-      targetStation?: RadioStation | null,
+      targetStation?: ExtendedRadioStation | null,
       e?: React.MouseEvent
     ) => {
       if (e) e.stopPropagation();
@@ -543,18 +702,17 @@ const HomePage: React.FC = () => {
           ? stationToShare.favicon
           : RADIOJOBS_BRAND_LOGO;
 
-      // Atualiza imediatamente as meta tags da página com a logo da rádio e a logo da Rádio Jobs
       updateSocialMetaTags(stationToShare);
 
-      // URL oficial www.radiojobs.com.br com os metadados da rádio ouvida e das duas logos
       const shareUrl = stationToShare
         ? `${SITE_SHARE_URL}/?radio=${encodeURIComponent(stationName)}&logo=${encodeURIComponent(
             stationLogo
           )}&brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`
         : `${SITE_SHARE_URL}/?brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`;
 
+      const locationLabel = stationToShare ? ` (${formatStationLocation(stationToShare)})` : '';
       const shareText = stationToShare
-        ? `📻 Estou ouvindo ${stationName} ao vivo na Rádio Jobs! Acesse e ouça grátis:`
+        ? `📻 Estou ouvindo ${stationName}${locationLabel} ao vivo na Rádio Jobs! Acesse e ouça grátis:`
         : `📻 Ouça as melhores rádios do Brasil ao vivo na Rádio Jobs!`;
 
       const encodedUrl = encodeURIComponent(shareUrl);
@@ -616,7 +774,7 @@ const HomePage: React.FC = () => {
   );
 
   // Barra de botões Curtir e Descurtir reutilizável
-  const renderLikeDislikeButtons = (station: RadioStation, variant: 'square' | 'card' = 'card') => {
+  const renderLikeDislikeButtons = (station: ExtendedRadioStation, variant: 'square' | 'card' = 'card') => {
     const reaction = getStationReaction(station.stationuuid);
     const isLiked = reaction.userReaction === 'like';
     const isDisliked = reaction.userReaction === 'dislike';
@@ -698,8 +856,8 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Barra compacta de botões de compartilhamento (WhatsApp, Facebook, X, LinkedIn, Instagram)
-  const renderShareButtonsBar = (station: RadioStation, compact = false) => {
+  // Barra compacta de botões de compartilhamento
+  const renderShareButtonsBar = (station: ExtendedRadioStation, compact = false) => {
     const btnSize = compact ? 'w-6 h-6' : 'w-7 h-7';
     return (
       <div
@@ -747,7 +905,7 @@ const HomePage: React.FC = () => {
           type="button"
           onClick={(e) => handleShareStation('instagram', station, e)}
           aria-label={`Compartilhar ${station.name} no Instagram`}
-          title="Compartilhar no Instagram (baixa card + copia www.radiojobs.com.br)"
+          title="Compartilhar no Instagram"
           className={`${btnSize} rounded-full bg-pink-500/15 text-pink-600 hover:bg-gradient-to-tr hover:from-amber-500 hover:via-pink-600 hover:to-purple-600 hover:text-white flex items-center justify-center transition-colors`}
         >
           {SocialIcons.instagram}
@@ -777,32 +935,21 @@ const HomePage: React.FC = () => {
     setLoadingPlayingNow(true);
     const endpoint = '/stations/search?countrycode=BR&limit=60&order=clicktrend&reverse=true&hidebroken=true';
 
-    const mirrors = [...RADIO_BROWSER_MIRRORS].sort(() => Math.random() - 0.5);
+    const data = await queryRadioBrowserWithFallback<ExtendedRadioStation[]>(endpoint);
 
-    for (const baseUrl of mirrors) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 7000);
+    if (Array.isArray(data) && data.length > 0) {
+      const validStations = data
+        .filter((st) => st && st.name && (st.url_resolved || st.url))
+        .map((st) => ({
+          ...st,
+          homepage: st.homepage?.trim() || '',
+          city: st.city?.trim() || '',
+          state: st.state?.trim() || '',
+        }));
 
-        const response = await fetch(`${baseUrl}${endpoint}`, {
-          signal: controller.signal,
-          headers: { Accept: 'application/json' },
-        });
-        clearTimeout(timeoutId);
-
-        if (!response.ok) continue;
-
-        const data: RadioStation[] = await response.json();
-        const validStations = data.filter((st) => st && st.name && (st.url_resolved || st.url));
-
-        if (validStations.length > 0) {
-          setPlayingNowPool(validStations);
-          setPlayingNowList([...validStations].sort(() => Math.random() - 0.5).slice(0, 8));
-          setLoadingPlayingNow(false);
-          return;
-        }
-      } catch (err) {
-        console.warn(`Mirror ${baseUrl} indisponível, tentando próximo servidor...`, err);
+      if (validStations.length > 0) {
+        setPlayingNowPool(validStations);
+        setPlayingNowList([...validStations].sort(() => Math.random() - 0.5).slice(0, 8));
       }
     }
 
@@ -813,7 +960,7 @@ const HomePage: React.FC = () => {
     fetchLiveRadioBrowserPool();
   }, [fetchLiveRadioBrowserPool]);
 
-  // Atualização automática de "Tocando agora nas rádios" a cada 25 segundos (8 rádios diferentes do pool da API)
+  // Atualização automática de "Tocando agora nas rádios" a cada 25 segundos
   useEffect(() => {
     if (playingNowPool.length <= 8) return;
 
@@ -829,7 +976,7 @@ const HomePage: React.FC = () => {
     return () => clearInterval(interval);
   }, [playingNowPool]);
 
-  // Atualização automática de "Rádios do Brasil" a cada 25 segundos (sempre rádios diferentes)
+  // Atualização automática de "Rádios do Brasil" a cada 25 segundos
   useEffect(() => {
     if (brazilPool.length <= SECTION_DISPLAY_COUNT) return;
 
@@ -847,7 +994,7 @@ const HomePage: React.FC = () => {
     return () => clearInterval(interval);
   }, [brazilPool]);
 
-  // Atualização automática de "Mais Ouvidas" a cada 25 segundos (sempre rádios diferentes)
+  // Atualização automática de "Mais Ouvidas" a cada 25 segundos
   useEffect(() => {
     if (popularPool.length <= SECTION_DISPLAY_COUNT) return;
 
@@ -865,7 +1012,7 @@ const HomePage: React.FC = () => {
     return () => clearInterval(interval);
   }, [popularPool]);
 
-  // Atualização automática de "Em Destaque" a cada 25 segundos (sempre rádios diferentes)
+  // Atualização automática de "Em Destaque" a cada 25 segundos
   useEffect(() => {
     if (featuredPool.length <= SECTION_DISPLAY_COUNT) return;
 
@@ -883,13 +1030,12 @@ const HomePage: React.FC = () => {
     return () => clearInterval(interval);
   }, [featuredPool]);
 
-  // Função para limpar a busca de Tags
   const clearTagSearch = () => {
     setSelectedTag(null);
     setTagStations([]);
   };
 
-  // Função para lidar com clique na Tag (Busca por NOME + PAÍS: Brasil)
+  // Busca por Tag consultando e enriquecendo com site, cidade e estado do Radio Browser
   const handleTagClick = async (tagName: string) => {
     if (selectedTag === tagName) {
       clearTagSearch();
@@ -908,7 +1054,8 @@ const HomePage: React.FC = () => {
         },
         24
       );
-      setTagStations(data);
+      const enriched = await enrichStationsWithRadioBrowser(data as ExtendedRadioStation[]);
+      setTagStations(enriched);
     } catch (err) {
       console.error(`Erro ao buscar rádio ${tagName} no Brasil:`, err);
     } finally {
@@ -917,7 +1064,7 @@ const HomePage: React.FC = () => {
   };
 
   // Inicia ou alterna Play/Pause no player local HTML5
-  const playWithLocalPlayer = async (station: RadioStation) => {
+  const playWithLocalPlayer = async (station: ExtendedRadioStation) => {
     const streamUrl = station.url_resolved || station.url;
     if (!streamUrl || !audioRef.current) return;
 
@@ -962,7 +1109,7 @@ const HomePage: React.FC = () => {
   };
 
   // Aciona o player oficial do projeto (RadioContext) e garante reprodução imediata
-  const handlePlayNowClick = async (station: RadioStation, e?: React.MouseEvent) => {
+  const handlePlayNowClick = async (station: ExtendedRadioStation, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
 
     const isSameInContext = currentStation?.stationuuid === station.stationuuid;
@@ -991,7 +1138,7 @@ const HomePage: React.FC = () => {
   };
 
   // Formata o subtítulo (tags/estilo) vindo da API Radio Browser
-  const formatStationSubtitle = (station: RadioStation) => {
+  const formatStationSubtitle = (station: ExtendedRadioStation) => {
     if (station.tags && station.tags.trim().length > 0) {
       return station.tags
         .split(',')
@@ -1000,12 +1147,12 @@ const HomePage: React.FC = () => {
         .filter(Boolean)
         .join(' • ');
     }
-    return station.state ? `Transmissão ao vivo • ${station.state}` : 'Programação ao vivo • Brasil';
+    return `Ao vivo • ${formatStationLocation(station)}`;
   };
 
-  // Grade exclusiva em quadradinhos (estilo tile quadrado) com Curtir, Descurtir e Compartilhar
+  // Grade exclusiva em quadradinhos com Cidade/Estado, Site Oficial, Curtir/Descurtir e Compartilhar
   const renderSquareTilesGrid = (
-    stationsList: RadioStation[],
+    stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
     emptyText: string,
     skeletonCount = SECTION_DISPLAY_COUNT,
@@ -1041,6 +1188,8 @@ const HomePage: React.FC = () => {
           const isStationPlaying = isSelected && isAudioPlaying;
           const isStationBuffering =
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
+          const homepageUrl = normalizeHomepageUrl(station.homepage);
+          const locationLabel = formatStationLocation(station);
 
           return (
             <div
@@ -1061,21 +1210,36 @@ const HomePage: React.FC = () => {
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
 
-              {/* Gradiente inferior para legibilidade do nome da rádio e dos botões */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/30" />
+              {/* Gradiente inferior para legibilidade */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-black/35" />
 
-              {/* Badge superior (Ao vivo / UF) */}
+              {/* Badge superior: Cidade - Estado + Site Oficial */}
               <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/65 text-yellow-300 backdrop-blur-xs truncate">
-                  <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse flex-shrink-0" />
-                  {station.state || 'BR'}
+                <span
+                  title={locationLabel}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/70 text-yellow-300 backdrop-blur-xs truncate max-w-[72%]"
+                >
+                  <MapPin className="w-2.5 h-2.5 text-yellow-400 flex-shrink-0" />
+                  <span className="truncate">{locationLabel}</span>
                 </span>
 
-                {isStationPlaying && (
+                {homepageUrl ? (
+                  <a
+                    href={homepageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    title={`Visitar site oficial: ${homepageUrl}`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white/90 text-gray-900 hover:bg-yellow-400 transition-colors flex-shrink-0"
+                  >
+                    <ExternalLink className="w-2.5 h-2.5" />
+                    <span>Site</span>
+                  </a>
+                ) : isStationPlaying ? (
                   <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-green-600 text-white shadow-xs">
                     Tocando
                   </span>
-                )}
+                ) : null}
               </div>
 
               {/* Botão central de Play/Pause */}
@@ -1083,7 +1247,7 @@ const HomePage: React.FC = () => {
                 type="button"
                 aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
                 onClick={(e) => handlePlayNowClick(station, e)}
-                className={`absolute top-[34%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
+                className={`absolute top-[33%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
                   isSelected
                     ? 'bg-yellow-400 text-gray-950 scale-100 opacity-100'
                     : 'bg-white/95 text-gray-900 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 group-hover:scale-105'
@@ -1104,10 +1268,8 @@ const HomePage: React.FC = () => {
                   {station.name.trim()}
                 </h3>
 
-                {/* Botões Curtir e Descurtir com contador fictício fixo */}
                 {renderLikeDislikeButtons(station, 'square')}
 
-                {/* Barra de compartilhamento */}
                 <div className="flex items-center justify-center bg-white/90 backdrop-blur-xs rounded-full px-1.5 py-0.5">
                   {renderShareButtonsBar(station, true)}
                 </div>
@@ -1119,9 +1281,9 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado, curtir/descurtir e compartilhamento
+  // Renderizador reutilizável dos cards com Cidade/Estado, Site Oficial, Player, Curtir/Descurtir e Compartilhamento
   const renderInteractiveCardsGrid = (
-    stationsList: RadioStation[],
+    stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
     emptyText: string,
     skeletonCount = 8,
@@ -1164,6 +1326,8 @@ const HomePage: React.FC = () => {
           const isStationPlaying = isSelected && isAudioPlaying;
           const isStationBuffering =
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
+          const homepageUrl = normalizeHomepageUrl(station.homepage);
+          const locationLabel = formatStationLocation(station);
 
           return (
             <div
@@ -1203,13 +1367,16 @@ const HomePage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Informações da Rádio + Botão Play */}
+                {/* Informações da Rádio (Cidade - Estado, Nome, Tags e Site Oficial) */}
                 <div className="flex items-center justify-between gap-2 flex-1 min-w-0">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span className="text-[10px] sm:text-[11px] font-bold text-green-600 truncate flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse flex-shrink-0"></span>
-                        {station.state || station.country || 'Brasil'}
+                      <span
+                        title={locationLabel}
+                        className="text-[10px] sm:text-[11px] font-bold text-green-700 truncate flex items-center gap-1"
+                      >
+                        <MapPin className="w-3 h-3 text-green-600 flex-shrink-0" />
+                        <span className="truncate">{locationLabel}</span>
                       </span>
                       <span className="hidden sm:inline text-[10px] text-gray-400 whitespace-nowrap">
                         {isStationPlaying
@@ -1219,6 +1386,7 @@ const HomePage: React.FC = () => {
                           : 'Ao vivo'}
                       </span>
                     </div>
+
                     <h3
                       className={`text-xs sm:text-sm font-bold truncate transition-colors ${
                         isSelected ? 'text-green-800' : 'text-gray-900 group-hover:text-green-700'
@@ -1226,13 +1394,28 @@ const HomePage: React.FC = () => {
                     >
                       {station.name.trim()}
                     </h3>
+
                     <p className="text-[11px] sm:text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
                       <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
                       {formatStationSubtitle(station)}
                     </p>
+
+                    {homepageUrl && (
+                      <a
+                        href={homepageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title={`Abrir site oficial da rádio: ${homepageUrl}`}
+                        className="mt-1 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-blue-600 hover:text-blue-800 hover:underline max-w-full truncate"
+                      >
+                        <ExternalLink className="w-3 h-3 flex-shrink-0" />
+                        <span className="truncate">{formatDisplayDomain(homepageUrl)}</span>
+                      </a>
+                    )}
                   </div>
 
-                  {/* Botão Dedicado de Play/Pause do Player */}
+                  {/* Botão Dedicado de Play/Pause */}
                   <button
                     type="button"
                     aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
@@ -1286,7 +1469,8 @@ const HomePage: React.FC = () => {
         },
         24
       );
-      setGenreStations(data);
+      const enriched = await enrichStationsWithRadioBrowser(data as ExtendedRadioStation[]);
+      setGenreStations(enriched);
     } catch (err) {
       console.error(`Erro ao buscar gênero ${genre.name}:`, err);
     } finally {
@@ -1314,7 +1498,8 @@ const HomePage: React.FC = () => {
         },
         36
       );
-      setStateStations(data);
+      const enriched = await enrichStationsWithRadioBrowser(data as ExtendedRadioStation[]);
+      setStateStations(enriched);
     } catch (err) {
       console.error(`Erro ao buscar rádios do estado ${stateObj.name}:`, err);
     } finally {
@@ -1322,7 +1507,6 @@ const HomePage: React.FC = () => {
     }
   };
 
-  // Filtro rápido de estados no input da seção "Rádios por estado"
   const filteredStates = BRAZIL_STATES.filter(
     (st) =>
       st.name.toLowerCase().includes(stateFilterText.toLowerCase()) ||
@@ -1354,12 +1538,21 @@ const HomePage: React.FC = () => {
     const loadStations = async () => {
       setLoadingPopular(true);
       try {
-        let poolData: RadioStation[] | null = getFromCache('popularStationsPool60');
+        let poolData: ExtendedRadioStation[] | null = getFromCache('popularStationsPool60_v2');
 
         if (!poolData || poolData.length === 0) {
-          poolData = await fetchStations({}, 60);
+          const directData = await queryRadioBrowserWithFallback<ExtendedRadioStation[]>(
+            '/stations/topclick?limit=60&hidebroken=true'
+          );
+          if (directData && directData.length > 0) {
+            poolData = directData;
+          } else {
+            const fallbackData = await fetchStations({}, 60);
+            poolData = await enrichStationsWithRadioBrowser(fallbackData as ExtendedRadioStation[]);
+          }
+
           if (poolData && poolData.length > 0) {
-            saveToCache('popularStationsPool60', poolData);
+            saveToCache('popularStationsPool60_v2', poolData);
           }
         }
 
@@ -1393,12 +1586,21 @@ const HomePage: React.FC = () => {
     const loadBrazilStations = async () => {
       setLoadingBrazil(true);
       try {
-        let poolData: RadioStation[] | null = getFromCache('brazilStationsPool60');
+        let poolData: ExtendedRadioStation[] | null = getFromCache('brazilStationsPool60_v2');
 
         if (!poolData || poolData.length === 0) {
-          poolData = await fetchStations({ country: 'Brazil' }, 60);
+          const directData = await queryRadioBrowserWithFallback<ExtendedRadioStation[]>(
+            '/stations/search?countrycode=BR&limit=60&order=votes&reverse=true&hidebroken=true'
+          );
+          if (directData && directData.length > 0) {
+            poolData = directData;
+          } else {
+            const fallbackData = await fetchStations({ country: 'Brazil' }, 60);
+            poolData = await enrichStationsWithRadioBrowser(fallbackData as ExtendedRadioStation[]);
+          }
+
           if (poolData && poolData.length > 0) {
-            saveToCache('brazilStationsPool60', poolData);
+            saveToCache('brazilStationsPool60_v2', poolData);
           }
         }
 
@@ -1420,9 +1622,11 @@ const HomePage: React.FC = () => {
     loadBrazilStations();
   }, []);
 
+  const activeHomepageUrl = normalizeHomepageUrl(activeStation?.homepage);
+
   return (
     <div className="flex flex-col pb-28">
-      {/* Notificação flutuante ao compartilhar (ex.: Instagram) */}
+      {/* Notificação flutuante ao compartilhar */}
       {shareFeedback && (
         <div className="fixed top-4 right-4 z-50 max-w-md bg-gray-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-green-500/40 flex items-center gap-3 animate-fade-in">
           <div className="w-8 h-8 rounded-full bg-green-600/20 text-green-400 flex items-center justify-center flex-shrink-0">
@@ -1496,11 +1700,12 @@ const HomePage: React.FC = () => {
             </button>
           </div>
 
-          <StationList
-            stations={tagStations}
-            isLoading={loadingTag}
-            emptyMessage={`Nenhuma rádio brasileira encontrada com o nome "${selectedTag}".`}
-          />
+          {renderInteractiveCardsGrid(
+            tagStations,
+            loadingTag,
+            `Nenhuma rádio brasileira encontrada com o nome "${selectedTag}".`,
+            8
+          )}
         </section>
       )}
 
@@ -1515,7 +1720,7 @@ const HomePage: React.FC = () => {
           className="h-full w-full"
         >
           {[
-             {
+            {
               href: 'https://radioliberdade.com.br',
               img: 'https://radiojobs.com.br/liberdadefm.png',
               alt: 'Muita musica boa',
@@ -1659,31 +1864,62 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* BARRA DE COMPARTILHAMENTO DO PORTAL / RÁDIO ATUAL */}
+      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (CIDADE, ESTADO, SITE OFICIAL E COMPARTILHAMENTO) */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-8">
-        <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col lg:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
             <img
               src={activeStation?.favicon || RADIOJOBS_BRAND_LOGO}
               alt={activeStation?.name || 'Rádio Jobs'}
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
               }}
-              className="w-11 h-11 rounded-xl object-cover border border-gray-200 flex-shrink-0"
+              className="w-12 h-12 rounded-xl object-cover border border-gray-200 flex-shrink-0"
             />
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-green-600">
-                {activeStation ? 'Compartilhe o que está ouvindo' : 'Compartilhe a Rádio Jobs'}
-              </p>
-              <p className="text-sm font-bold text-gray-900 truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-xs font-bold uppercase tracking-wider text-green-600">
+                  {activeStation ? 'Tocando agora' : 'Compartilhe a Rádio Jobs'}
+                </p>
+                {activeStation && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-green-50 text-green-700 border border-green-200">
+                    <MapPin className="w-3 h-3 text-green-600" />
+                    {formatStationLocation(activeStation)}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-sm sm:text-base font-bold text-gray-900 truncate mt-0.5">
                 {activeStation
-                  ? `${activeStation.name.trim()} • www.radiojobs.com.br`
+                  ? activeStation.name.trim()
                   : 'Ouça rádios ao vivo em www.radiojobs.com.br'}
               </p>
+
+              {activeStation && activeHomepageUrl && (
+                <a
+                  href={activeHomepageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Site oficial: {formatDisplayDomain(activeHomepageUrl)}</span>
+                </a>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-center">
+            {activeStation && activeHomepageUrl && (
+              <a
+                href={activeHomepageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition shadow-xs"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Visitar Site da Rádio
+              </a>
+            )}
             <button
               type="button"
               onClick={(e) => handleShareStation('whatsapp', activeStation, e)}
@@ -1765,7 +2001,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Clique no botão Play de qualquer emissora para ouvir ao vivo agora
+                Clique no botão Play para ouvir ao vivo ou acesse o site oficial e a localização da emissora
               </p>
             </div>
           </div>
@@ -1883,11 +2119,12 @@ const HomePage: React.FC = () => {
                 <X size={15} /> Limpar
               </button>
             </div>
-            <StationList
-              stations={genreStations}
-              isLoading={loadingGenre}
-              emptyMessage={`Nenhuma rádio encontrada para o gênero "${selectedGenre.name}".`}
-            />
+            {renderInteractiveCardsGrid(
+              genreStations,
+              loadingGenre,
+              `Nenhuma rádio encontrada para o gênero "${selectedGenre.name}".`,
+              8
+            )}
           </div>
         )}
       </section>
@@ -1989,11 +2226,12 @@ const HomePage: React.FC = () => {
                 </button>
               </div>
 
-              <StationList
-                stations={stateStations}
-                isLoading={loadingState}
-                emptyMessage={`Nenhuma rádio encontrada no estado de ${selectedState.name} no momento.`}
-              />
+              {renderInteractiveCardsGrid(
+                stateStations,
+                loadingState,
+                `Nenhuma rádio encontrada no estado de ${selectedState.name} no momento.`,
+                8
+              )}
             </div>
           )}
         </div>
@@ -2127,7 +2365,7 @@ const HomePage: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DE FALLBACK COM CURTIR/DESCURTIR E COMPARTILHAMENTO  */}
+      {/* MINI PLAYER FIXO DE FALLBACK COM SITE OFICIAL, CIDADE E ESTADO        */}
       {/* ===================================================================== */}
       {localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
@@ -2142,18 +2380,32 @@ const HomePage: React.FC = () => {
                 className="w-11 h-11 rounded-xl object-cover border border-gray-700 flex-shrink-0"
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-600/20 text-green-400 border border-green-500/30">
                     <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-ping" />
                     Ao vivo
                   </span>
-                  {localActiveStation.state && (
-                    <span className="text-xs text-gray-400 truncate">{localActiveStation.state}</span>
+                  <span className="inline-flex items-center gap-1 text-xs text-gray-300 truncate">
+                    <MapPin className="w-3 h-3 text-yellow-400 flex-shrink-0" />
+                    {formatStationLocation(activeStation || localActiveStation)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  <h4 className="text-sm md:text-base font-bold truncate text-white">
+                    {localActiveStation.name.trim()}
+                  </h4>
+                  {activeHomepageUrl && (
+                    <a
+                      href={activeHomepageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-yellow-300 hover:text-yellow-200 hover:underline"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>{formatDisplayDomain(activeHomepageUrl)}</span>
+                    </a>
                   )}
                 </div>
-                <h4 className="text-sm md:text-base font-bold truncate text-white mt-0.5">
-                  {localActiveStation.name.trim()}
-                </h4>
               </div>
             </div>
 
@@ -2164,7 +2416,7 @@ const HomePage: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={(e) => handleShareStation('whatsapp', localActiveStation, e)}
+                  onClick={(e) => handleShareStation('whatsapp', activeStation || localActiveStation, e)}
                   title="Compartilhar no WhatsApp"
                   className="w-8 h-8 rounded-full bg-[#25D366] text-white hover:opacity-90 flex items-center justify-center transition"
                 >
@@ -2172,7 +2424,7 @@ const HomePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => handleShareStation('facebook', localActiveStation, e)}
+                  onClick={(e) => handleShareStation('facebook', activeStation || localActiveStation, e)}
                   title="Compartilhar no Facebook"
                   className="w-8 h-8 rounded-full bg-[#1877F2] text-white hover:opacity-90 flex items-center justify-center transition"
                 >
@@ -2180,7 +2432,7 @@ const HomePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => handleShareStation('x', localActiveStation, e)}
+                  onClick={(e) => handleShareStation('x', activeStation || localActiveStation, e)}
                   title="Compartilhar no X"
                   className="w-8 h-8 rounded-full bg-black border border-gray-700 text-white hover:opacity-85 flex items-center justify-center transition"
                 >
@@ -2188,7 +2440,7 @@ const HomePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => handleShareStation('linkedin', localActiveStation, e)}
+                  onClick={(e) => handleShareStation('linkedin', activeStation || localActiveStation, e)}
                   title="Compartilhar no LinkedIn"
                   className="w-8 h-8 rounded-full bg-[#0A66C2] text-white hover:opacity-90 flex items-center justify-center transition"
                 >
@@ -2196,7 +2448,7 @@ const HomePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => handleShareStation('instagram', localActiveStation, e)}
+                  onClick={(e) => handleShareStation('instagram', activeStation || localActiveStation, e)}
                   title="Compartilhar no Instagram"
                   className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white hover:opacity-90 flex items-center justify-center transition"
                 >
