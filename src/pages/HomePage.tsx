@@ -19,6 +19,8 @@ import {
   Loader2,
   Share2,
   Check,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import StationList from '../components/StationList';
 import { useRadio } from '../contexts/RadioContext';
@@ -147,6 +149,35 @@ const BRAZIL_STATES = [
 ];
 
 type SocialPlatform = 'whatsapp' | 'facebook' | 'x' | 'linkedin' | 'instagram';
+
+interface StationReactionData {
+  likes: number;
+  dislikes: number;
+  userReaction: 'like' | 'dislike' | null;
+}
+
+// Gera números fictícios iniciais de curtidas e descurtidas de forma determinística por rádio (sem ficar subindo aleatoriamente)
+const generateInitialStationReactions = (stationuuid: string): StationReactionData => {
+  let hash = 0;
+  for (let i = 0; i < stationuuid.length; i++) {
+    hash = (hash * 31 + stationuuid.charCodeAt(i)) >>> 0;
+  }
+  const likes = 140 + (hash % 4850); // Entre 140 e 4.989 curtidas fictícias fixas
+  const dislikes = 2 + ((hash >> 4) % 48); // Entre 2 e 49 descurtidas fictícias fixas
+  return {
+    likes,
+    dislikes,
+    userReaction: null,
+  };
+};
+
+// Formata números grandes de curtidas (ex: 1250 -> 1,2 mil)
+const formatReactionCount = (count: number): string => {
+  if (count >= 1000) {
+    return `${(count / 1000).toFixed(1).replace('.', ',')}k`;
+  }
+  return String(count);
+};
 
 // Atualiza dinamicamente as meta tags Open Graph / Twitter da página para exibição com logo
 const updateSocialMetaTags = (station?: RadioStation | null) => {
@@ -381,6 +412,69 @@ const HomePage: React.FC = () => {
   // Toast de confirmação ao compartilhar (especialmente útil para Instagram)
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
+  // Estado persistente de Curtir / Descurtir por estação (números fictícios fixos + interação manual do usuário)
+  const [stationReactions, setStationReactions] = useState<Record<string, StationReactionData>>(() => {
+    try {
+      const saved = localStorage.getItem('radiojobs_station_reactions_v1');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Obtém os dados de curtidas/descurtidas de uma rádio (gerando o valor fictício uma única vez se ainda não existir)
+  const getStationReaction = useCallback(
+    (stationuuid: string): StationReactionData => {
+      if (stationReactions[stationuuid]) {
+        return stationReactions[stationuuid];
+      }
+      return generateInitialStationReactions(stationuuid);
+    },
+    [stationReactions]
+  );
+
+  // Manipula o clique manual nos botões Curtir e Descurtir (apenas incrementa/decrementa no clique do usuário)
+  const handleToggleReaction = useCallback(
+    (stationuuid: string, type: 'like' | 'dislike', e: React.MouseEvent) => {
+      e.stopPropagation();
+
+      setStationReactions((prev) => {
+        const current = prev[stationuuid] || generateInitialStationReactions(stationuuid);
+        let { likes, dislikes, userReaction } = current;
+
+        if (userReaction === type) {
+          // Desfaz a reação atual
+          if (type === 'like') likes = Math.max(0, likes - 1);
+          if (type === 'dislike') dislikes = Math.max(0, dislikes - 1);
+          userReaction = null;
+        } else {
+          // Remove reação oposta se houver
+          if (userReaction === 'like') likes = Math.max(0, likes - 1);
+          if (userReaction === 'dislike') dislikes = Math.max(0, dislikes - 1);
+
+          // Aplica a nova reação
+          if (type === 'like') likes += 1;
+          if (type === 'dislike') dislikes += 1;
+          userReaction = type;
+        }
+
+        const updated = {
+          ...prev,
+          [stationuuid]: { likes, dislikes, userReaction },
+        };
+
+        try {
+          localStorage.setItem('radiojobs_station_reactions_v1', JSON.stringify(updated));
+        } catch (err) {
+          console.warn('Erro ao salvar curtidas no localStorage:', err);
+        }
+
+        return updated;
+      });
+    },
+    []
+  );
+
   // Rádio ativa efetiva (prioriza o RadioContext se existir, senão usa o player local embutido)
   const activeStation: RadioStation | null = currentStation || localActiveStation;
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
@@ -500,7 +594,6 @@ const HomePage: React.FC = () => {
       }
 
       if (platform === 'instagram') {
-        // Copia o texto + link www.radiojobs.com.br e gera o card visual com a logo da Rádio Jobs + logo da rádio
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(`${shareText} ${shareUrl}`);
@@ -521,6 +614,89 @@ const HomePage: React.FC = () => {
     },
     [activeStation]
   );
+
+  // Barra de botões Curtir e Descurtir reutilizável
+  const renderLikeDislikeButtons = (station: RadioStation, variant: 'square' | 'card' = 'card') => {
+    const reaction = getStationReaction(station.stationuuid);
+    const isLiked = reaction.userReaction === 'like';
+    const isDisliked = reaction.userReaction === 'dislike';
+
+    if (variant === 'square') {
+      return (
+        <div
+          className="flex items-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={(e) => handleToggleReaction(station.stationuuid, 'like', e)}
+            aria-label={`Curtir ${station.name}`}
+            title="Curtir esta rádio"
+            className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold transition-all active:scale-95 ${
+              isLiked
+                ? 'bg-green-600 text-white shadow-xs'
+                : 'bg-white/90 text-gray-800 hover:bg-green-500 hover:text-white'
+            }`}
+          >
+            <ThumbsUp className={`w-3 h-3 ${isLiked ? 'fill-current' : ''}`} />
+            <span>{formatReactionCount(reaction.likes)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => handleToggleReaction(station.stationuuid, 'dislike', e)}
+            aria-label={`Descurtir ${station.name}`}
+            title="Descurtir esta rádio"
+            className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold transition-all active:scale-95 ${
+              isDisliked
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'bg-white/90 text-gray-700 hover:bg-red-500 hover:text-white'
+            }`}
+          >
+            <ThumbsDown className={`w-3 h-3 ${isDisliked ? 'fill-current' : ''}`} />
+            <span>{formatReactionCount(reaction.dislikes)}</span>
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="flex items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={(e) => handleToggleReaction(station.stationuuid, 'like', e)}
+          aria-label={`Curtir ${station.name}`}
+          title="Curtir esta rádio"
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold transition-all active:scale-95 ${
+            isLiked
+              ? 'bg-green-600 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-700 hover:bg-green-100 hover:text-green-700'
+          }`}
+        >
+          <ThumbsUp className={`w-3 h-3 ${isLiked ? 'fill-current' : ''}`} />
+          <span>{formatReactionCount(reaction.likes)}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => handleToggleReaction(station.stationuuid, 'dislike', e)}
+          aria-label={`Descurtir ${station.name}`}
+          title="Descurtir esta rádio"
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold transition-all active:scale-95 ${
+            isDisliked
+              ? 'bg-red-600 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-600 hover:bg-red-100 hover:text-red-700'
+          }`}
+        >
+          <ThumbsDown className={`w-3 h-3 ${isDisliked ? 'fill-current' : ''}`} />
+          <span>{formatReactionCount(reaction.dislikes)}</span>
+        </button>
+      </div>
+    );
+  };
 
   // Barra compacta de botões de compartilhamento (WhatsApp, Facebook, X, LinkedIn, Instagram)
   const renderShareButtonsBar = (station: RadioStation, compact = false) => {
@@ -747,7 +923,6 @@ const HomePage: React.FC = () => {
 
     setAudioError(null);
 
-    // Se clicou na mesma rádio que já está carregada localmente, alterna play/pause
     if (localActiveStation?.stationuuid === station.stationuuid) {
       if (localIsPlaying) {
         audioRef.current.pause();
@@ -767,7 +942,6 @@ const HomePage: React.FC = () => {
       return;
     }
 
-    // Nova rádio selecionada
     setLocalActiveStation(station);
     setLocalIsBuffering(true);
     setLocalIsPlaying(false);
@@ -793,13 +967,11 @@ const HomePage: React.FC = () => {
 
     const isSameInContext = currentStation?.stationuuid === station.stationuuid;
 
-    // 1. Se a rádio já está no RadioContext e existe togglePlay, alterna Play/Pause
     if (isSameInContext && typeof togglePlay === 'function') {
       togglePlay();
       return;
     }
 
-    // 2. Aciona o playStation do RadioContext (player global da aplicação)
     if (typeof playStation === 'function') {
       try {
         await playStation(station);
@@ -815,7 +987,6 @@ const HomePage: React.FC = () => {
       }
     }
 
-    // 3. Fallback direto no player HTML5 embutido
     await playWithLocalPlayer(station);
   };
 
@@ -832,7 +1003,7 @@ const HomePage: React.FC = () => {
     return station.state ? `Transmissão ao vivo • ${station.state}` : 'Programação ao vivo • Brasil';
   };
 
-  // Grade exclusiva em quadradinhos (estilo tile quadrado) para a seção "Mais Ouvidas"
+  // Grade exclusiva em quadradinhos (estilo tile quadrado) com Curtir, Descurtir e Compartilhar
   const renderSquareTilesGrid = (
     stationsList: RadioStation[],
     isLoadingList: boolean,
@@ -890,12 +1061,12 @@ const HomePage: React.FC = () => {
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
 
-              {/* Gradiente inferior para legibilidade do nome da rádio */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/30" />
+              {/* Gradiente inferior para legibilidade do nome da rádio e dos botões */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/30" />
 
               {/* Badge superior (Ao vivo / UF) */}
-              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/60 text-yellow-300 backdrop-blur-xs truncate">
+              <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/65 text-yellow-300 backdrop-blur-xs truncate">
                   <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse flex-shrink-0" />
                   {station.state || 'BR'}
                 </span>
@@ -912,7 +1083,7 @@ const HomePage: React.FC = () => {
                 type="button"
                 aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
                 onClick={(e) => handlePlayNowClick(station, e)}
-                className={`absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
+                className={`absolute top-[34%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
                   isSelected
                     ? 'bg-yellow-400 text-gray-950 scale-100 opacity-100'
                     : 'bg-white/95 text-gray-900 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 group-hover:scale-105'
@@ -927,12 +1098,17 @@ const HomePage: React.FC = () => {
                 )}
               </button>
 
-              {/* Rodapé do quadradinho com nome da emissora + botões de compartilhamento */}
-              <div className="absolute bottom-0 inset-x-0 p-2.5 text-left">
+              {/* Rodapé do quadradinho: Nome + Botões Curtir/Descurtir + Compartilhamento */}
+              <div className="absolute bottom-0 inset-x-0 p-2 text-left flex flex-col gap-1.5">
                 <h3 className="text-xs sm:text-sm font-bold text-white truncate drop-shadow-xs">
                   {station.name.trim()}
                 </h3>
-                <div className="mt-1.5 flex items-center justify-between bg-white/90 backdrop-blur-xs rounded-full px-1.5 py-0.5">
+
+                {/* Botões Curtir e Descurtir com contador fictício fixo */}
+                {renderLikeDislikeButtons(station, 'square')}
+
+                {/* Barra de compartilhamento */}
+                <div className="flex items-center justify-center bg-white/90 backdrop-blur-xs rounded-full px-1.5 py-0.5">
                   {renderShareButtonsBar(station, true)}
                 </div>
               </div>
@@ -943,7 +1119,7 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado e compartilhamento social
+  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado, curtir/descurtir e compartilhamento
   const renderInteractiveCardsGrid = (
     stationsList: RadioStation[],
     isLoadingList: boolean,
@@ -1078,12 +1254,9 @@ const HomePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Barra inferior de compartilhamento (WhatsApp, Facebook, X, LinkedIn, Instagram) */}
-              <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-1">
-                <span className="text-[10px] font-medium text-gray-400 flex items-center gap-1 truncate">
-                  <Share2 className="w-3 h-3 text-gray-400 flex-shrink-0" />
-                  <span className="hidden sm:inline">Compartilhar</span>
-                </span>
+              {/* Barra inferior com Curtir/Descurtir + Compartilhamento */}
+              <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1.5">
+                {renderLikeDislikeButtons(station, 'card')}
                 {renderShareButtonsBar(station, true)}
               </div>
             </div>
@@ -1865,7 +2038,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 5: MAIS OUVIDAS (SOMENTE ESTA SEÇÃO EM QUADRADINHOS)            */}
+      {/* SEÇÃO 5: MAIS OUVIDAS (EM QUADRADINHOS COM CURTIR E DESCURTIR)        */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -1881,7 +2054,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                As emissoras mais sintonizadas pelos ouvintes — clique para tocar
+                As emissoras mais sintonizadas pelos ouvintes — clique para tocar ou avalie
               </p>
             </div>
           </div>
@@ -1954,7 +2127,7 @@ const HomePage: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DE FALLBACK COM COMPARTILHAMENTO SOCIAL INTEGRADO    */}
+      {/* MINI PLAYER FIXO DE FALLBACK COM CURTIR/DESCURTIR E COMPARTILHAMENTO  */}
       {/* ===================================================================== */}
       {localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
@@ -1984,48 +2157,52 @@ const HomePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Botões de compartilhamento da rádio que está tocando agora (link www.radiojobs.com.br) */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => handleShareStation('whatsapp', localActiveStation, e)}
-                title="Compartilhar no WhatsApp"
-                className="w-8 h-8 rounded-full bg-[#25D366] text-white hover:opacity-90 flex items-center justify-center transition"
-              >
-                {SocialIcons.whatsapp}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShareStation('facebook', localActiveStation, e)}
-                title="Compartilhar no Facebook"
-                className="w-8 h-8 rounded-full bg-[#1877F2] text-white hover:opacity-90 flex items-center justify-center transition"
-              >
-                {SocialIcons.facebook}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShareStation('x', localActiveStation, e)}
-                title="Compartilhar no X"
-                className="w-8 h-8 rounded-full bg-black border border-gray-700 text-white hover:opacity-85 flex items-center justify-center transition"
-              >
-                {SocialIcons.x}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShareStation('linkedin', localActiveStation, e)}
-                title="Compartilhar no LinkedIn"
-                className="w-8 h-8 rounded-full bg-[#0A66C2] text-white hover:opacity-90 flex items-center justify-center transition"
-              >
-                {SocialIcons.linkedin}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleShareStation('instagram', localActiveStation, e)}
-                title="Compartilhar no Instagram"
-                className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white hover:opacity-90 flex items-center justify-center transition"
-              >
-                {SocialIcons.instagram}
-              </button>
+            {/* Botões Curtir / Descurtir + Compartilhamento no Mini Player */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {renderLikeDislikeButtons(localActiveStation, 'card')}
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => handleShareStation('whatsapp', localActiveStation, e)}
+                  title="Compartilhar no WhatsApp"
+                  className="w-8 h-8 rounded-full bg-[#25D366] text-white hover:opacity-90 flex items-center justify-center transition"
+                >
+                  {SocialIcons.whatsapp}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleShareStation('facebook', localActiveStation, e)}
+                  title="Compartilhar no Facebook"
+                  className="w-8 h-8 rounded-full bg-[#1877F2] text-white hover:opacity-90 flex items-center justify-center transition"
+                >
+                  {SocialIcons.facebook}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleShareStation('x', localActiveStation, e)}
+                  title="Compartilhar no X"
+                  className="w-8 h-8 rounded-full bg-black border border-gray-700 text-white hover:opacity-85 flex items-center justify-center transition"
+                >
+                  {SocialIcons.x}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleShareStation('linkedin', localActiveStation, e)}
+                  title="Compartilhar no LinkedIn"
+                  className="w-8 h-8 rounded-full bg-[#0A66C2] text-white hover:opacity-90 flex items-center justify-center transition"
+                >
+                  {SocialIcons.linkedin}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleShareStation('instagram', localActiveStation, e)}
+                  title="Compartilhar no Instagram"
+                  className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white hover:opacity-90 flex items-center justify-center transition"
+                >
+                  {SocialIcons.instagram}
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-3 md:gap-5">
