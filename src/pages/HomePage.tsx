@@ -974,6 +974,13 @@ const HomePage: React.FC = () => {
           className="h-full w-full"
         >
           {[
+             {
+              href: 'https://radioliberdade.com.br',
+              img: 'https://radiojobs.com.br/liberdadefm.png',
+              alt: 'Muita musica boa',
+              title: 'A Rádio Sertaneja do Brasil',
+              text: 'Músicas de qualidade sertanejas',
+            },
             {
               href: 'https://otimafm.com.br/',
               img: 'https://radiojobs.com.br/otima.png',
