@@ -17,6 +17,7 @@ import {
   Volume2,
   VolumeX,
   Loader2,
+  Share2,
   Check,
 } from 'lucide-react';
 import StationList from '../components/StationList';
@@ -28,6 +29,12 @@ import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
 import { Navigation, Pagination, Autoplay } from 'swiper/modules';
+
+// Constantes oficiais da Rádio Jobs para compartilhamento
+const SITE_SHARE_URL = 'https://www.radiojobs.com.br';
+const RADIOJOBS_BRAND_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
+const FALLBACK_RADIO_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
+const SECTION_DISPLAY_COUNT = 12;
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -139,173 +146,151 @@ const BRAZIL_STATES = [
   { uf: 'TO', name: 'Tocantins', query: 'Tocantins' },
 ];
 
-const FALLBACK_RADIO_LOGO = 'https://img.radios.com.br/radio/lg/radio13388_1757040203.jpg';
-const SECTION_DISPLAY_COUNT = 12;
+type SocialPlatform = 'whatsapp' | 'facebook' | 'x' | 'linkedin' | 'instagram';
 
-type SocialNetwork = 'whatsapp' | 'facebook' | 'x' | 'instagram' | 'linkedin';
+// Atualiza dinamicamente as meta tags Open Graph / Twitter da página para exibição com logo
+const updateSocialMetaTags = (station?: RadioStation | null) => {
+  const stationName = station?.name?.trim() || 'Rádio Jobs';
+  const stationLogo =
+    station?.favicon && station.favicon.startsWith('http')
+      ? station.favicon
+      : RADIOJOBS_BRAND_LOGO;
 
-// Componente com os 5 botões de compartilhamento (WhatsApp, Facebook, X, Instagram, LinkedIn)
-const StationShareBar: React.FC<{
-  station: RadioStation;
-  isCurrentlyListening?: boolean;
-  compact?: boolean;
-  dark?: boolean;
-  onShareFeedback?: (message: string) => void;
-}> = ({ station, isCurrentlyListening = false, compact = false, dark = false, onShareFeedback }) => {
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const sharePageUrl = station
+    ? `${SITE_SHARE_URL}/?radio=${encodeURIComponent(stationName)}&logo=${encodeURIComponent(
+        stationLogo
+      )}&brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`
+    : SITE_SHARE_URL;
 
-  const buildSharePayload = () => {
-    const stationName = station.name.trim();
-    const baseUrl =
-      typeof window !== 'undefined' ? window.location.origin : 'https://radiobr.com.br';
-    const shareUrl = `${baseUrl}/?radio=${encodeURIComponent(station.stationuuid)}&nome=${encodeURIComponent(stationName)}`;
-    const shareText = isCurrentlyListening
-      ? `🎧 Estou ouvindo agora ${stationName} ao vivo na Rádio BR! Sintonize também:`
-      : `📻 Ouça ${stationName} ao vivo na Rádio BR:`;
+  const title = station
+    ? `Estou ouvindo ${stationName} ao vivo na Rádio Jobs!`
+    : 'Rádio Jobs - Ouça rádios brasileiras ao vivo';
 
-    return { shareUrl, shareText, fullMessage: `${shareText} ${shareUrl}` };
+  const description = station
+    ? `Sintonize agora ${stationName} ao vivo gratuitamente em www.radiojobs.com.br`
+    : 'Ouça as melhores rádios do Brasil e do mundo ao vivo em www.radiojobs.com.br';
+
+  const setMeta = (attr: 'property' | 'name', key: string, content: string) => {
+    let tag = document.querySelector(`meta[${attr}="${key}"]`);
+    if (!tag) {
+      tag = document.createElement('meta');
+      tag.setAttribute(attr, key);
+      document.head.appendChild(tag);
+    }
+    tag.setAttribute('content', content);
   };
 
-  const handleSocialShare = async (network: SocialNetwork, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const { shareUrl, shareText, fullMessage } = buildSharePayload();
+  setMeta('property', 'og:site_name', 'Rádio Jobs');
+  setMeta('property', 'og:type', 'website');
+  setMeta('property', 'og:url', sharePageUrl);
+  setMeta('property', 'og:title', title);
+  setMeta('property', 'og:description', description);
+  setMeta('property', 'og:image', stationLogo);
+  setMeta('property', 'og:image:secure_url', stationLogo);
+  setMeta('property', 'og:logo', RADIOJOBS_BRAND_LOGO);
 
-    if (network === 'whatsapp') {
-      window.open(
-        `https://api.whatsapp.com/send?text=${encodeURIComponent(fullMessage)}`,
-        '_blank',
-        'noopener,noreferrer'
-      );
-      return;
-    }
+  setMeta('name', 'twitter:card', 'summary_large_image');
+  setMeta('name', 'twitter:title', title);
+  setMeta('name', 'twitter:description', description);
+  setMeta('name', 'twitter:image', stationLogo);
+};
 
-    if (network === 'facebook') {
-      window.open(
-        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(shareText)}`,
-        '_blank',
-        'noopener,noreferrer,width=640,height=520'
-      );
-      return;
-    }
+// Carrega uma imagem via Canvas com tratamento seguro de CORS
+const loadImageForCanvas = (src: string): Promise<HTMLImageElement | null> =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 
-    if (network === 'x') {
-      window.open(
-        `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`,
-        '_blank',
-        'noopener,noreferrer,width=640,height=480'
-      );
-      return;
-    }
+// Gera e baixa um card PNG personalizado (Logo Rádio Jobs + Logo da Rádio + www.radiojobs.com.br) para Instagram
+const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: string) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1080;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
 
-    if (network === 'linkedin') {
-      window.open(
-        `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`,
-        '_blank',
-        'noopener,noreferrer,width=640,height=560'
-      );
-      return;
-    }
+  // Fundo degradê escuro moderno
+  const bgGradient = ctx.createLinearGradient(0, 0, 1080, 1080);
+  bgGradient.addColorStop(0, '#064e3b');
+  bgGradient.addColorStop(0.5, '#0f172a');
+  bgGradient.addColorStop(1, '#020617');
+  ctx.fillStyle = bgGradient;
+  ctx.fillRect(0, 0, 1080, 1080);
 
-    if (network === 'instagram') {
-      try {
-        await navigator.clipboard.writeText(fullMessage);
-        setCopiedId(station.stationuuid);
-        setTimeout(() => setCopiedId(null), 2500);
-        onShareFeedback?.(
-          `Link de "${station.name.trim()}" copiado! Cole nos Stories ou Direct do Instagram.`
-        );
-      } catch {
-        onShareFeedback?.(
-          `Compartilhe no Instagram: ${shareUrl}`
-        );
-      }
-      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
-    }
-  };
+  // Moldura dourada
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(36, 36, 1008, 1008);
 
-  const btnSize = compact ? 'w-6 h-6' : 'w-7 h-7';
-  const iconSize = compact ? 'w-3 h-3' : 'w-3.5 h-3.5';
+  const [brandImg, radioImg] = await Promise.all([
+    loadImageForCanvas(RADIOJOBS_BRAND_LOGO),
+    loadImageForCanvas(stationLogoUrl),
+  ]);
 
-  return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="flex items-center gap-1 flex-wrap"
-      title={`Compartilhar ${station.name.trim()}`}
-    >
-      {/* WhatsApp */}
-      <button
-        type="button"
-        onClick={(e) => handleSocialShare('whatsapp', e)}
-        aria-label={`Compartilhar ${station.name.trim()} no WhatsApp`}
-        title="Compartilhar no WhatsApp"
-        className={`${btnSize} rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 bg-[#25D366]/15 text-[#1ebe5d] hover:bg-[#25D366] hover:text-white`}
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" className={iconSize}>
-          <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.6 5.95L0 24l6.33-1.66a11.87 11.87 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.76.98 1-3.66-.24-.38a9.85 9.85 0 0 1-1.51-5.25c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.12 1.03 6.99 2.9a9.82 9.82 0 0 1 2.9 7c0 5.46-4.44 9.89-9.88 9.89zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.21 3.07.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35z" />
-        </svg>
-      </button>
+  // Logo Rádio Jobs no topo
+  if (brandImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(430, 85, 220, 110, 20);
+    ctx.clip();
+    ctx.drawImage(brandImg, 430, 85, 220, 110);
+    ctx.restore();
+  }
 
-      {/* Facebook */}
-      <button
-        type="button"
-        onClick={(e) => handleSocialShare('facebook', e)}
-        aria-label={`Compartilhar ${station.name.trim()} no Facebook`}
-        title="Compartilhar no Facebook"
-        className={`${btnSize} rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 bg-[#1877F2]/15 text-[#1877F2] hover:bg-[#1877F2] hover:text-white`}
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" className={iconSize}>
-          <path d="M22.675 0h-21.35c-.732 0-1.325.593-1.325 1.325v21.351c0 .731.593 1.324 1.325 1.324h11.495v-9.294h-3.128v-3.622h3.128v-2.671c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12v9.293h6.116c.73 0 1.323-.593 1.323-1.325v-21.35c0-.732-.593-1.325-1.325-1.325z" />
-        </svg>
-      </button>
+  // Badge AO VIVO
+  ctx.fillStyle = '#16a34a';
+  ctx.beginPath();
+  ctx.roundRect(410, 230, 260, 48, 24);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('● OUVINDO AO VIVO', 540, 262);
 
-      {/* X (Twitter) */}
-      <button
-        type="button"
-        onClick={(e) => handleSocialShare('x', e)}
-        aria-label={`Compartilhar ${station.name.trim()} no X`}
-        title="Compartilhar no X (Twitter)"
-        className={`${btnSize} rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 ${
-          dark
-            ? 'bg-white/15 text-white hover:bg-white hover:text-black'
-            : 'bg-gray-900/10 text-gray-900 hover:bg-gray-900 hover:text-white'
-        }`}
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" className={iconSize}>
-          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-        </svg>
-      </button>
+  // Logo central da rádio que está tocando
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(350, 320, 380, 380, 48);
+  ctx.fill();
+  ctx.clip();
+  if (radioImg) {
+    ctx.drawImage(radioImg, 350, 320, 380, 380);
+  } else if (brandImg) {
+    ctx.drawImage(brandImg, 350, 320, 380, 380);
+  }
+  ctx.restore();
 
-      {/* Instagram */}
-      <button
-        type="button"
-        onClick={(e) => handleSocialShare('instagram', e)}
-        aria-label={`Compartilhar ${station.name.trim()} no Instagram`}
-        title="Copiar link e abrir Instagram"
-        className={`${btnSize} rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 bg-pink-500/15 text-pink-600 hover:bg-gradient-to-tr hover:from-amber-500 hover:via-pink-600 hover:to-purple-600 hover:text-white`}
-      >
-        {copiedId === station.stationuuid ? (
-          <Check className={iconSize} />
-        ) : (
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconSize}>
-            <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
-          </svg>
-        )}
-      </button>
+  // Nome da rádio
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 48px sans-serif';
+  ctx.textAlign = 'center';
+  const truncatedName =
+    stationName.length > 26 ? `${stationName.slice(0, 25)}...` : stationName;
+  ctx.fillText(truncatedName, 540, 775);
 
-      {/* LinkedIn */}
-      <button
-        type="button"
-        onClick={(e) => handleSocialShare('linkedin', e)}
-        aria-label={`Compartilhar ${station.name.trim()} no LinkedIn`}
-        title="Compartilhar no LinkedIn"
-        className={`${btnSize} rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 bg-[#0A66C2]/15 text-[#0A66C2] hover:bg-[#0A66C2] hover:text-white`}
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" className={iconSize}>
-          <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
-        </svg>
-      </button>
-    </div>
-  );
+  // Chamada + Link oficial www.radiojobs.com.br
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('Ouça grátis agora em:', 540, 855);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 42px sans-serif';
+  ctx.fillText('www.radiojobs.com.br', 540, 915);
+
+  try {
+    const dataUrl = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.download = `radiojobs-${stationName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+    link.href = dataUrl;
+    link.click();
+  } catch (err) {
+    console.warn('Não foi possível exportar a imagem por restrição CORS:', err);
+  }
 };
 
 // Seleciona aleatoriamente `count` rádios diferentes das que estavam sendo exibidas antes
@@ -344,6 +329,35 @@ const pickDifferentStations = (
   return [...selected, ...remainder];
 };
 
+// Ícones SVG oficiais das redes sociais
+const SocialIcons = {
+  whatsapp: (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+      <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.6 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.76.98 1-3.66-.24-.38a9.86 9.86 0 0 1-1.51-5.25c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.12 1.03 6.99 2.9a9.82 9.82 0 0 1 2.9 7c0 5.46-4.44 9.89-9.88 9.89Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35Z" />
+    </svg>
+  ),
+  facebook: (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+      <path d="M22.675 0h-21.35C.597 0 0 .597 0 1.326v21.348C0 23.403.597 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116c.73 0 1.323-.597 1.323-1.326V1.326C24 .597 23.405 0 22.675 0Z" />
+    </svg>
+  ),
+  x: (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  ),
+  linkedin: (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+    </svg>
+  ),
+  instagram: (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+      <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
+    </svg>
+  ),
+};
+
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const radioContext = useRadio() as any;
@@ -363,18 +377,18 @@ const HomePage: React.FC = () => {
   const [localVolume, setLocalVolume] = useState(0.85);
   const [localMuted, setLocalMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [shareToast, setShareToast] = useState<string | null>(null);
+
+  // Toast de confirmação ao compartilhar (especialmente útil para Instagram)
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   // Rádio ativa efetiva (prioriza o RadioContext se existir, senão usa o player local embutido)
   const activeStation: RadioStation | null = currentStation || localActiveStation;
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
 
-  const triggerShareToast = useCallback((msg: string) => {
-    setShareToast(msg);
-    setTimeout(() => {
-      setShareToast((prev) => (prev === msg ? null : prev));
-    }, 4000);
-  }, []);
+  // Atualiza meta tags da página sempre que a rádio ativa mudar
+  useEffect(() => {
+    updateSocialMetaTags(activeStation);
+  }, [activeStation]);
 
   // Pools completos e listas exibidas para Rádios do Brasil, Mais Ouvidas e Em Destaque
   const [brazilPool, setBrazilPool] = useState<RadioStation[]>([]);
@@ -417,6 +431,154 @@ const HomePage: React.FC = () => {
   const [stateStations, setStateStations] = useState<RadioStation[]>([]);
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
+
+  // Função centralizada de compartilhamento (WhatsApp, Facebook, X, LinkedIn e Instagram)
+  // Sempre envia para www.radiojobs.com.br levando a logo da Rádio Jobs + logo da rádio ouvida
+  const handleShareStation = useCallback(
+    async (
+      platform: SocialPlatform,
+      targetStation?: RadioStation | null,
+      e?: React.MouseEvent
+    ) => {
+      if (e) e.stopPropagation();
+
+      const stationToShare = targetStation || activeStation;
+      const stationName = stationToShare?.name?.trim() || 'Rádio Jobs';
+      const stationLogo =
+        stationToShare?.favicon && stationToShare.favicon.startsWith('http')
+          ? stationToShare.favicon
+          : RADIOJOBS_BRAND_LOGO;
+
+      // Atualiza imediatamente as meta tags da página com a logo da rádio e a logo da Rádio Jobs
+      updateSocialMetaTags(stationToShare);
+
+      // URL oficial www.radiojobs.com.br com os metadados da rádio ouvida e das duas logos
+      const shareUrl = stationToShare
+        ? `${SITE_SHARE_URL}/?radio=${encodeURIComponent(stationName)}&logo=${encodeURIComponent(
+            stationLogo
+          )}&brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`
+        : `${SITE_SHARE_URL}/?brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`;
+
+      const shareText = stationToShare
+        ? `📻 Estou ouvindo ${stationName} ao vivo na Rádio Jobs! Acesse e ouça grátis:`
+        : `📻 Ouça as melhores rádios do Brasil ao vivo na Rádio Jobs!`;
+
+      const encodedUrl = encodeURIComponent(shareUrl);
+      const encodedFullMessage = encodeURIComponent(`${shareText} ${shareUrl}`);
+      const encodedShortText = encodeURIComponent(shareText);
+
+      if (platform === 'whatsapp') {
+        window.open(`https://api.whatsapp.com/send?text=${encodedFullMessage}`, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      if (platform === 'facebook') {
+        window.open(
+          `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedShortText}`,
+          '_blank',
+          'noopener,noreferrer,width=640,height=560'
+        );
+        return;
+      }
+
+      if (platform === 'x') {
+        window.open(
+          `https://twitter.com/intent/tweet?text=${encodedShortText}&url=${encodedUrl}`,
+          '_blank',
+          'noopener,noreferrer,width=640,height=480'
+        );
+        return;
+      }
+
+      if (platform === 'linkedin') {
+        window.open(
+          `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
+          '_blank',
+          'noopener,noreferrer,width=640,height=560'
+        );
+        return;
+      }
+
+      if (platform === 'instagram') {
+        // Copia o texto + link www.radiojobs.com.br e gera o card visual com a logo da Rádio Jobs + logo da rádio
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(`${shareText} ${shareUrl}`);
+          }
+        } catch (err) {
+          console.warn('Não foi possível copiar automaticamente:', err);
+        }
+
+        await downloadInstagramShareCard(stationName, stationLogo);
+
+        setShareFeedback(
+          `Card da "${stationName}" baixado e link ${SITE_SHARE_URL} copiado! Cole no seu Instagram.`
+        );
+        setTimeout(() => setShareFeedback(null), 5500);
+
+        window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+      }
+    },
+    [activeStation]
+  );
+
+  // Barra compacta de botões de compartilhamento (WhatsApp, Facebook, X, LinkedIn, Instagram)
+  const renderShareButtonsBar = (station: RadioStation, compact = false) => {
+    const btnSize = compact ? 'w-6 h-6' : 'w-7 h-7';
+    return (
+      <div
+        className="flex items-center gap-1"
+        onClick={(e) => e.stopPropagation()}
+        title="Compartilhar esta rádio em www.radiojobs.com.br"
+      >
+        <button
+          type="button"
+          onClick={(e) => handleShareStation('whatsapp', station, e)}
+          aria-label={`Compartilhar ${station.name} no WhatsApp`}
+          title="Compartilhar no WhatsApp"
+          className={`${btnSize} rounded-full bg-[#25D366]/15 text-[#16a34a] hover:bg-[#25D366] hover:text-white flex items-center justify-center transition-colors`}
+        >
+          {SocialIcons.whatsapp}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => handleShareStation('facebook', station, e)}
+          aria-label={`Compartilhar ${station.name} no Facebook`}
+          title="Compartilhar no Facebook"
+          className={`${btnSize} rounded-full bg-[#1877F2]/15 text-[#1877F2] hover:bg-[#1877F2] hover:text-white flex items-center justify-center transition-colors`}
+        >
+          {SocialIcons.facebook}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => handleShareStation('x', station, e)}
+          aria-label={`Compartilhar ${station.name} no X`}
+          title="Compartilhar no X"
+          className={`${btnSize} rounded-full bg-gray-900/10 text-gray-900 hover:bg-black hover:text-white flex items-center justify-center transition-colors`}
+        >
+          {SocialIcons.x}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => handleShareStation('linkedin', station, e)}
+          aria-label={`Compartilhar ${station.name} no LinkedIn`}
+          title="Compartilhar no LinkedIn"
+          className={`${btnSize} rounded-full bg-[#0A66C2]/15 text-[#0A66C2] hover:bg-[#0A66C2] hover:text-white flex items-center justify-center transition-colors`}
+        >
+          {SocialIcons.linkedin}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => handleShareStation('instagram', station, e)}
+          aria-label={`Compartilhar ${station.name} no Instagram`}
+          title="Compartilhar no Instagram (baixa card + copia www.radiojobs.com.br)"
+          className={`${btnSize} rounded-full bg-pink-500/15 text-pink-600 hover:bg-gradient-to-tr hover:from-amber-500 hover:via-pink-600 hover:to-purple-600 hover:text-white flex items-center justify-center transition-colors`}
+        >
+          {SocialIcons.instagram}
+        </button>
+      </div>
+    );
+  };
 
   // Controla volume/mute no elemento <audio> de fallback
   useEffect(() => {
@@ -670,7 +832,7 @@ const HomePage: React.FC = () => {
     return station.state ? `Transmissão ao vivo • ${station.state}` : 'Programação ao vivo • Brasil';
   };
 
-  // Grade exclusiva em quadradinhos (estilo tile quadrado) para a seção "Mais Ouvidas" com botões de compartilhamento
+  // Grade exclusiva em quadradinhos (estilo tile quadrado) para a seção "Mais Ouvidas"
   const renderSquareTilesGrid = (
     stationsList: RadioStation[],
     isLoadingList: boolean,
@@ -728,8 +890,8 @@ const HomePage: React.FC = () => {
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
 
-              {/* Gradiente inferior para legibilidade do nome da rádio e ícones sociais */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-black/25" />
+              {/* Gradiente inferior para legibilidade do nome da rádio */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/30" />
 
               {/* Badge superior (Ao vivo / UF) */}
               <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
@@ -750,37 +912,28 @@ const HomePage: React.FC = () => {
                 type="button"
                 aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
                 onClick={(e) => handlePlayNowClick(station, e)}
-                className={`absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
+                className={`absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
                   isSelected
                     ? 'bg-yellow-400 text-gray-950 scale-100 opacity-100'
                     : 'bg-white/95 text-gray-900 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 group-hover:scale-105'
                 }`}
               >
                 {isStationBuffering ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin" />
                 ) : isStationPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                  <Pause className="w-5 h-5 fill-current" />
                 ) : (
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
                 )}
               </button>
 
               {/* Rodapé do quadradinho com nome da emissora + botões de compartilhamento */}
-              <div className="absolute bottom-0 inset-x-0 p-2 sm:p-2.5 text-left">
+              <div className="absolute bottom-0 inset-x-0 p-2.5 text-left">
                 <h3 className="text-xs sm:text-sm font-bold text-white truncate drop-shadow-xs">
                   {station.name.trim()}
                 </h3>
-                <p className="text-[10px] text-gray-200/85 truncate capitalize mb-1.5">
-                  {formatStationSubtitle(station)}
-                </p>
-                <div className="pt-1 border-t border-white/15 flex items-center justify-between">
-                  <StationShareBar
-                    station={station}
-                    isCurrentlyListening={isStationPlaying}
-                    compact
-                    dark
-                    onShareFeedback={triggerShareToast}
-                  />
+                <div className="mt-1.5 flex items-center justify-between bg-white/90 backdrop-blur-xs rounded-full px-1.5 py-0.5">
+                  {renderShareButtonsBar(station, true)}
                 </div>
               </div>
             </div>
@@ -790,7 +943,7 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado e botões de compartilhamento
+  // Renderizador reutilizável dos cards (mobile e desktop) com player integrado e compartilhamento social
   const renderInteractiveCardsGrid = (
     stationsList: RadioStation[],
     isLoadingList: boolean,
@@ -806,8 +959,8 @@ const HomePage: React.FC = () => {
               key={idx}
               className="bg-white rounded-2xl p-2.5 sm:p-3.5 border border-gray-100 shadow-sm flex flex-col gap-2.5 animate-pulse"
             >
-              <div className="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3.5">
-                <div className="w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl bg-gray-200 flex-shrink-0" />
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-xl bg-gray-200 flex-shrink-0" />
                 <div className="w-full flex-1 space-y-2">
                   <div className="h-3 bg-gray-200 rounded w-1/2" />
                   <div className="h-4 bg-gray-200 rounded w-3/4" />
@@ -925,20 +1078,13 @@ const HomePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Barra inferior de compartilhamento (WhatsApp, Facebook, X, Instagram, LinkedIn) */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2"
-              >
-                <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide hidden sm:inline">
-                  Compartilhar
+              {/* Barra inferior de compartilhamento (WhatsApp, Facebook, X, LinkedIn, Instagram) */}
+              <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-1">
+                <span className="text-[10px] font-medium text-gray-400 flex items-center gap-1 truncate">
+                  <Share2 className="w-3 h-3 text-gray-400 flex-shrink-0" />
+                  <span className="hidden sm:inline">Compartilhar</span>
                 </span>
-                <StationShareBar
-                  station={station}
-                  isCurrentlyListening={isStationPlaying}
-                  compact
-                  onShareFeedback={triggerShareToast}
-                />
+                {renderShareButtonsBar(station, true)}
               </div>
             </div>
           );
@@ -1011,7 +1157,8 @@ const HomePage: React.FC = () => {
   );
 
   useEffect(() => {
-    document.title = 'Rádio BR - Ouça rádios brasileiras';
+    document.title = 'Rádio Jobs - Ouça rádios brasileiras';
+    updateSocialMetaTags(null);
 
     const shuffledStories = [...STORIES_DATA].sort(() => Math.random() - 0.5);
     setStories(shuffledStories);
@@ -1101,20 +1248,20 @@ const HomePage: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex flex-col pb-24">
-      {/* Notificação rápida ao copiar link para o Instagram */}
-      {shareToast && (
-        <div className="fixed top-4 right-4 z-[60] max-w-sm bg-gray-900 text-white text-xs sm:text-sm px-4 py-3 rounded-2xl shadow-2xl border border-gray-700 flex items-center gap-2.5 animate-fade-in">
-          <span className="w-6 h-6 rounded-full bg-pink-600 flex items-center justify-center flex-shrink-0">
-            <Check className="w-3.5 h-3.5 text-white" />
-          </span>
-          <span className="flex-1">{shareToast}</span>
+    <div className="flex flex-col pb-28">
+      {/* Notificação flutuante ao compartilhar (ex.: Instagram) */}
+      {shareFeedback && (
+        <div className="fixed top-4 right-4 z-50 max-w-md bg-gray-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-green-500/40 flex items-center gap-3 animate-fade-in">
+          <div className="w-8 h-8 rounded-full bg-green-600/20 text-green-400 flex items-center justify-center flex-shrink-0">
+            <Check className="w-4 h-4" />
+          </div>
+          <p className="text-xs sm:text-sm leading-snug">{shareFeedback}</p>
           <button
             type="button"
-            onClick={() => setShareToast(null)}
-            className="text-gray-400 hover:text-white"
+            onClick={() => setShareFeedback(null)}
+            className="text-gray-400 hover:text-white ml-1"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
       )}
@@ -1339,6 +1486,70 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
+      {/* BARRA DE COMPARTILHAMENTO DO PORTAL / RÁDIO ATUAL */}
+      <section className="w-full max-w-[1515px] mx-auto px-4 mb-8">
+        <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={activeStation?.favicon || RADIOJOBS_BRAND_LOGO}
+              alt={activeStation?.name || 'Rádio Jobs'}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
+              }}
+              className="w-11 h-11 rounded-xl object-cover border border-gray-200 flex-shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-green-600">
+                {activeStation ? 'Compartilhe o que está ouvindo' : 'Compartilhe a Rádio Jobs'}
+              </p>
+              <p className="text-sm font-bold text-gray-900 truncate">
+                {activeStation
+                  ? `${activeStation.name.trim()} • www.radiojobs.com.br`
+                  : 'Ouça rádios ao vivo em www.radiojobs.com.br'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap justify-center">
+            <button
+              type="button"
+              onClick={(e) => handleShareStation('whatsapp', activeStation, e)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[#25D366] text-white hover:opacity-90 transition shadow-xs"
+            >
+              {SocialIcons.whatsapp} WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleShareStation('facebook', activeStation, e)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[#1877F2] text-white hover:opacity-90 transition shadow-xs"
+            >
+              {SocialIcons.facebook} Facebook
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleShareStation('x', activeStation, e)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-black text-white hover:opacity-85 transition shadow-xs"
+            >
+              {SocialIcons.x} X
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleShareStation('linkedin', activeStation, e)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[#0A66C2] text-white hover:opacity-90 transition shadow-xs"
+            >
+              {SocialIcons.linkedin} LinkedIn
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleShareStation('instagram', activeStation, e)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white hover:opacity-90 transition shadow-xs"
+            >
+              {SocialIcons.instagram} Instagram
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* FUNCIONALIDADES */}
       <section className="hidden md:grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 px-4 mb-10">
         {[
@@ -1381,7 +1592,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Clique no botão Play para ouvir ao vivo ou compartilhe a rádio nas redes sociais
+                Clique no botão Play de qualquer emissora para ouvir ao vivo agora
               </p>
             </div>
           </div>
@@ -1632,7 +1843,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Clique em qualquer emissora brasileira para ouvir ao vivo ou compartilhar
+                Clique em qualquer emissora brasileira para ouvir ao vivo agora
               </p>
             </div>
           </div>
@@ -1670,7 +1881,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                As emissoras mais sintonizadas pelos ouvintes — ouça e compartilhe
+                As emissoras mais sintonizadas pelos ouvintes — clique para tocar
               </p>
             </div>
           </div>
@@ -1708,7 +1919,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Estações selecionadas em destaque com player integrado e compartilhamento rápido
+                Estações selecionadas em destaque com player integrado ao clicar
               </p>
             </div>
           </div>
@@ -1743,17 +1954,17 @@ const HomePage: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DE FALLBACK + COMPARTILHAMENTO DA RÁDIO EM EXECUÇÃO  */}
+      {/* MINI PLAYER FIXO DE FALLBACK COM COMPARTILHAMENTO SOCIAL INTEGRADO    */}
       {/* ===================================================================== */}
       {localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
-          <div className="max-w-[1515px] mx-auto px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="max-w-[1515px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <img
-                src={localActiveStation.favicon || FALLBACK_RADIO_LOGO}
+                src={localActiveStation.favicon || RADIOJOBS_BRAND_LOGO}
                 alt={localActiveStation.name}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                  (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
                 }}
                 className="w-11 h-11 rounded-xl object-cover border border-gray-700 flex-shrink-0"
               />
@@ -1773,22 +1984,53 @@ const HomePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Botões de Compartilhamento da Rádio em Execução */}
-            <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-full border border-white/10">
-              <span className="hidden md:inline text-[11px] text-gray-300 font-medium mr-1">
-                Compartilhar ao vivo:
-              </span>
-              <StationShareBar
-                station={localActiveStation}
-                isCurrentlyListening={localIsPlaying}
-                dark
-                onShareFeedback={triggerShareToast}
-              />
+            {/* Botões de compartilhamento da rádio que está tocando agora (link www.radiojobs.com.br) */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => handleShareStation('whatsapp', localActiveStation, e)}
+                title="Compartilhar no WhatsApp"
+                className="w-8 h-8 rounded-full bg-[#25D366] text-white hover:opacity-90 flex items-center justify-center transition"
+              >
+                {SocialIcons.whatsapp}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShareStation('facebook', localActiveStation, e)}
+                title="Compartilhar no Facebook"
+                className="w-8 h-8 rounded-full bg-[#1877F2] text-white hover:opacity-90 flex items-center justify-center transition"
+              >
+                {SocialIcons.facebook}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShareStation('x', localActiveStation, e)}
+                title="Compartilhar no X"
+                className="w-8 h-8 rounded-full bg-black border border-gray-700 text-white hover:opacity-85 flex items-center justify-center transition"
+              >
+                {SocialIcons.x}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShareStation('linkedin', localActiveStation, e)}
+                title="Compartilhar no LinkedIn"
+                className="w-8 h-8 rounded-full bg-[#0A66C2] text-white hover:opacity-90 flex items-center justify-center transition"
+              >
+                {SocialIcons.linkedin}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleShareStation('instagram', localActiveStation, e)}
+                title="Compartilhar no Instagram"
+                className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white hover:opacity-90 flex items-center justify-center transition"
+              >
+                {SocialIcons.instagram}
+              </button>
             </div>
 
-            <div className="flex items-center gap-3 md:gap-4">
+            <div className="flex items-center gap-3 md:gap-5">
               {/* Controle de Volume */}
-              <div className="hidden lg:flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setLocalMuted(!localMuted)}
