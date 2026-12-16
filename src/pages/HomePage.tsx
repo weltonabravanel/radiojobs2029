@@ -49,7 +49,7 @@ const SECTION_DISPLAY_COUNT = 12;
 
 // Limites de ouvintes fictícios ao vivo
 const MIN_LIVE_LISTENERS = 10;
-const MAX_LIVE_LISTENERS = 6541;
+const MAX_LIVE_LISTENERS = 2879;
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -170,7 +170,7 @@ interface StationReactionData {
 }
 
 // ============================================================================
-// GERADOR DE OUVINTES AO VIVO (ENTRE 10 E 6.541 A CADA NOVO ACESSO)
+// GERADOR DE OUVINTES AO VIVO (ENTRE 10 E 2.415 A CADA NOVO ACESSO)
 // ============================================================================
 const generateRandomLiveListeners = (): number => {
   return (
@@ -536,13 +536,13 @@ const HomePage: React.FC = () => {
   const [localMuted, setLocalMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Mapa de ouvintes fictícios individuais por estação (10 a 6.541) gerados a cada acesso
+  // Mapa de ouvintes fictícios individuais por estação (10 a 2541) gerados a cada acesso
   const [stationListenersMap, setStationListenersMap] = useState<Record<string, number>>({});
   const [defaultGlobalListeners, setDefaultGlobalListeners] = useState<number>(() =>
     generateRandomLiveListeners()
   );
 
-  // Retorna (e memoriza na sessão atual) um número aleatório de ouvintes entre 10 e 6.541 para cada estação
+  // Retorna (e memoriza na sessão atual) um número aleatório de ouvintes entre 10 e 2115 para cada estação
   const getStationListenersCount = useCallback(
     (stationuuid?: string): number => {
       if (!stationuuid) return defaultGlobalListeners;
@@ -559,7 +559,7 @@ const HomePage: React.FC = () => {
     [stationListenersMap, defaultGlobalListeners]
   );
 
-  // Oscilação realista em tempo real para todos os contadores de ouvintes (mantendo entre 10 e 6.541)
+  // Oscilação realista em tempo real para todos os contadores de ouvintes (mantendo entre 10 e 2185)
   useEffect(() => {
     const interval = setInterval(() => {
       setDefaultGlobalListeners((prev) => {
@@ -1217,7 +1217,7 @@ const HomePage: React.FC = () => {
     return `Ao vivo • ${formatStationLocation(station)}`;
   };
 
-  // Grade exclusiva em quadradinhos com Ouvintes Ao Vivo (10 a 6.541), Cidade/Estado, Site Oficial, Curtir/Descurtir e Compartilhar
+  // Grade exclusiva em quadradinhos com Ouvintes Ao Vivo (10 a 2.548), Cidade/Estado, Site Oficial, Curtir/Descurtir e Compartilhar
   const renderSquareTilesGrid = (
     stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
@@ -1357,7 +1357,7 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Renderizador reutilizável dos cards com Ouvintes Ao Vivo (10 a 6.541), Cidade/Estado, Site Oficial, Player, Curtir/Descurtir e Compartilhamento
+  // Renderizador reutilizável dos cards com Ouvintes Ao Vivo (10 a 2.415), Cidade/Estado, Site Oficial, Player, Curtir/Descurtir e Compartilhamento
   const renderInteractiveCardsGrid = (
     stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
@@ -1961,7 +1961,7 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (OUVINTES AO VIVO 10 A 6.541, CIDADE, ESTADO, SITE OFICIAL E COMPARTILHAMENTO) */}
+      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (OUVINTES AO VIVO 10 A 2.215, CIDADE, ESTADO, SITE OFICIAL E COMPARTILHAMENTO) */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-8">
         <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col lg:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
@@ -1979,7 +1979,7 @@ const HomePage: React.FC = () => {
                   {activeStation ? 'Tocando agora' : 'Compartilhe a Rádio Jobs'}
                 </p>
 
-                {/* CONTADOR DE OUVINTES AO VIVO (10 A 6.541) */}
+                {/* CONTADOR DE OUVINTES AO VIVO (10 A 2415) */}
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-600 border border-red-200">
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
@@ -2494,7 +2494,7 @@ const HomePage: React.FC = () => {
                     Ao vivo
                   </span>
 
-                  {/* CONTADOR DE OUVINTES AO VIVO NO PLAYER (10 A 6.541) */}
+                  {/* CONTADOR DE OUVINTES AO VIVO NO PLAYER (10 A 2.415) */}
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
                     <Users className="w-3 h-3 text-red-400" />
                     <span>{activeListenersCount} ouvintes</span>
