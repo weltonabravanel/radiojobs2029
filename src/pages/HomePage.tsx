@@ -21,6 +21,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   ExternalLink,
+  Users,
 } from 'lucide-react';
 import StationList from '../components/StationList';
 import { useRadio } from '../contexts/RadioContext';
@@ -45,6 +46,10 @@ const SITE_SHARE_URL = 'https://www.radiojobs.com.br';
 const RADIOJOBS_BRAND_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
 const FALLBACK_RADIO_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
 const SECTION_DISPLAY_COUNT = 12;
+
+// Limites de ouvintes fictícios ao vivo
+const MIN_LIVE_LISTENERS = 10;
+const MAX_LIVE_LISTENERS = 6541;
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -163,6 +168,16 @@ interface StationReactionData {
   dislikes: number;
   userReaction: 'like' | 'dislike' | null;
 }
+
+// ============================================================================
+// GERADOR DE OUVINTES AO VIVO (ENTRE 10 E 6.541 A CADA NOVO ACESSO)
+// ============================================================================
+const generateRandomLiveListeners = (): number => {
+  return (
+    Math.floor(Math.random() * (MAX_LIVE_LISTENERS - MIN_LIVE_LISTENERS + 1)) +
+    MIN_LIVE_LISTENERS
+  );
+};
 
 // ============================================================================
 // HELPERS DE LOCALIZAÇÃO (CIDADE/ESTADO) E SITE OFICIAL DA RÁDIO (RADIO BROWSER)
@@ -521,6 +536,58 @@ const HomePage: React.FC = () => {
   const [localMuted, setLocalMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
+  // Mapa de ouvintes fictícios individuais por estação (10 a 6.541) gerados a cada acesso
+  const [stationListenersMap, setStationListenersMap] = useState<Record<string, number>>({});
+  const [defaultGlobalListeners, setDefaultGlobalListeners] = useState<number>(() =>
+    generateRandomLiveListeners()
+  );
+
+  // Retorna (e memoriza na sessão atual) um número aleatório de ouvintes entre 10 e 6.541 para cada estação
+  const getStationListenersCount = useCallback(
+    (stationuuid?: string): number => {
+      if (!stationuuid) return defaultGlobalListeners;
+      if (stationListenersMap[stationuuid] !== undefined) {
+        return stationListenersMap[stationuuid];
+      }
+      const generated = generateRandomLiveListeners();
+      setStationListenersMap((prev) => {
+        if (prev[stationuuid] !== undefined) return prev;
+        return { ...prev, [stationuuid]: generated };
+      });
+      return generated;
+    },
+    [stationListenersMap, defaultGlobalListeners]
+  );
+
+  // Oscilação realista em tempo real para todos os contadores de ouvintes (mantendo entre 10 e 6.541)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setDefaultGlobalListeners((prev) => {
+        const delta = Math.floor(Math.random() * 19) - 9;
+        const next = prev + delta;
+        if (next < MIN_LIVE_LISTENERS) return MIN_LIVE_LISTENERS + Math.floor(Math.random() * 15);
+        if (next > MAX_LIVE_LISTENERS) return MAX_LIVE_LISTENERS - Math.floor(Math.random() * 15);
+        return next;
+      });
+
+      setStationListenersMap((prev) => {
+        const keys = Object.keys(prev);
+        if (keys.length === 0) return prev;
+        const updated = { ...prev };
+        for (const uuid of keys) {
+          const delta = Math.floor(Math.random() * 15) - 7;
+          let next = updated[uuid] + delta;
+          if (next < MIN_LIVE_LISTENERS) next = MIN_LIVE_LISTENERS + Math.floor(Math.random() * 15);
+          if (next > MAX_LIVE_LISTENERS) next = MAX_LIVE_LISTENERS - Math.floor(Math.random() * 15);
+          updated[uuid] = next;
+        }
+        return updated;
+      });
+    }, 6000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   // Detalhes enriquecidos da rádio que está tocando (site oficial, cidade e estado via Radio Browser)
   const [resolvedCurrentDetails, setResolvedCurrentDetails] = useState<ExtendedRadioStation | null>(null);
 
@@ -610,7 +677,7 @@ const HomePage: React.FC = () => {
 
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
 
-  // Sempre que a rádio ativa mudar, consulta os mirrors do Radio Browser (de2, de1, fi1) se faltar site, cidade ou estado
+  // Sempre que a rádio ativa mudar, consulta os mirrors do Radio Browser se faltar site, cidade ou estado
   useEffect(() => {
     if (!baseActiveStation?.stationuuid) {
       setResolvedCurrentDetails(null);
@@ -1150,7 +1217,7 @@ const HomePage: React.FC = () => {
     return `Ao vivo • ${formatStationLocation(station)}`;
   };
 
-  // Grade exclusiva em quadradinhos com Cidade/Estado, Site Oficial, Curtir/Descurtir e Compartilhar
+  // Grade exclusiva em quadradinhos com Ouvintes Ao Vivo (10 a 6.541), Cidade/Estado, Site Oficial, Curtir/Descurtir e Compartilhar
   const renderSquareTilesGrid = (
     stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
@@ -1190,6 +1257,7 @@ const HomePage: React.FC = () => {
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
           const homepageUrl = normalizeHomepageUrl(station.homepage);
           const locationLabel = formatStationLocation(station);
+          const listenersCount = getStationListenersCount(station.stationuuid).toLocaleString('pt-BR');
 
           return (
             <div
@@ -1211,7 +1279,7 @@ const HomePage: React.FC = () => {
               />
 
               {/* Gradiente inferior para legibilidade */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-black/35" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/40" />
 
               {/* Badge superior: Cidade - Estado + Site Oficial */}
               <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
@@ -1247,7 +1315,7 @@ const HomePage: React.FC = () => {
                 type="button"
                 aria-label={isStationPlaying ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
                 onClick={(e) => handlePlayNowClick(station, e)}
-                className={`absolute top-[33%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
+                className={`absolute top-[31%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 ${
                   isSelected
                     ? 'bg-yellow-400 text-gray-950 scale-100 opacity-100'
                     : 'bg-white/95 text-gray-900 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 group-hover:scale-105'
@@ -1262,8 +1330,16 @@ const HomePage: React.FC = () => {
                 )}
               </button>
 
-              {/* Rodapé do quadradinho: Nome + Botões Curtir/Descurtir + Compartilhamento */}
-              <div className="absolute bottom-0 inset-x-0 p-2 text-left flex flex-col gap-1.5">
+              {/* Rodapé do quadradinho: Ouvintes ao vivo + Nome + Curtir/Descurtir + Compartilhamento */}
+              <div className="absolute bottom-0 inset-x-0 p-2 text-left flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-600/90 text-white backdrop-blur-xs shadow-2xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                    <Users className="w-2.5 h-2.5" />
+                    <span>{listenersCount} ouvintes</span>
+                  </span>
+                </div>
+
                 <h3 className="text-xs sm:text-sm font-bold text-white truncate drop-shadow-xs">
                   {station.name.trim()}
                 </h3>
@@ -1281,7 +1357,7 @@ const HomePage: React.FC = () => {
     );
   };
 
-  // Renderizador reutilizável dos cards com Cidade/Estado, Site Oficial, Player, Curtir/Descurtir e Compartilhamento
+  // Renderizador reutilizável dos cards com Ouvintes Ao Vivo (10 a 6.541), Cidade/Estado, Site Oficial, Player, Curtir/Descurtir e Compartilhamento
   const renderInteractiveCardsGrid = (
     stationsList: ExtendedRadioStation[],
     isLoadingList: boolean,
@@ -1328,6 +1404,7 @@ const HomePage: React.FC = () => {
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
           const homepageUrl = normalizeHomepageUrl(station.homepage);
           const locationLabel = formatStationLocation(station);
+          const listenersCount = getStationListenersCount(station.stationuuid).toLocaleString('pt-BR');
 
           return (
             <div
@@ -1340,8 +1417,8 @@ const HomePage: React.FC = () => {
               }`}
             >
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3.5">
-                {/* Capa Quadrada + Overlay Play */}
-                <div className="relative w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
+                {/* Capa Quadrada + Selo de Ouvintes + Overlay Play */}
+                <div className="relative w-full aspect-square sm:w-16 sm:h-16 sm:aspect-auto rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
                   <img
                     src={station.favicon || FALLBACK_RADIO_LOGO}
                     alt={station.name}
@@ -1350,6 +1427,16 @@ const HomePage: React.FC = () => {
                     }}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                   />
+
+                  {/* Badge de ouvintes sobre o quadradinho da capa no mobile */}
+                  <div className="sm:hidden absolute bottom-1.5 left-1.5 right-1.5 flex justify-start">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/75 text-white backdrop-blur-xs">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                      <Users className="w-2.5 h-2.5 text-red-400" />
+                      <span>{listenersCount}</span>
+                    </span>
+                  </div>
+
                   <div
                     className={`absolute inset-0 transition-opacity flex items-center justify-center ${
                       isSelected
@@ -1367,7 +1454,7 @@ const HomePage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Informações da Rádio (Cidade - Estado, Nome, Tags e Site Oficial) */}
+                {/* Informações da Rádio (Cidade - Estado, Ouvintes ao vivo, Nome, Tags e Site Oficial) */}
                 <div className="flex items-center justify-between gap-2 flex-1 min-w-0">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
@@ -1394,6 +1481,15 @@ const HomePage: React.FC = () => {
                     >
                       {station.name.trim()}
                     </h3>
+
+                    {/* Contador de ouvintes ao vivo em cada card */}
+                    <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600 border border-red-200/80">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        <Users className="w-2.5 h-2.5 text-red-600" />
+                        <span>{listenersCount} ouvintes ao vivo</span>
+                      </span>
+                    </div>
 
                     <p className="text-[11px] sm:text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
                       <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
@@ -1623,6 +1719,7 @@ const HomePage: React.FC = () => {
   }, []);
 
   const activeHomepageUrl = normalizeHomepageUrl(activeStation?.homepage);
+  const activeListenersCount = getStationListenersCount(activeStation?.stationuuid).toLocaleString('pt-BR');
 
   return (
     <div className="flex flex-col pb-28">
@@ -1864,7 +1961,7 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (CIDADE, ESTADO, SITE OFICIAL E COMPARTILHAMENTO) */}
+      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (OUVINTES AO VIVO 10 A 6.541, CIDADE, ESTADO, SITE OFICIAL E COMPARTILHAMENTO) */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-8">
         <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col lg:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
@@ -1881,6 +1978,17 @@ const HomePage: React.FC = () => {
                 <p className="text-xs font-bold uppercase tracking-wider text-green-600">
                   {activeStation ? 'Tocando agora' : 'Compartilhe a Rádio Jobs'}
                 </p>
+
+                {/* CONTADOR DE OUVINTES AO VIVO (10 A 6.541) */}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-600 border border-red-200">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-red-600"></span>
+                  </span>
+                  <Users className="w-3 h-3 text-red-600" />
+                  <span>{activeListenersCount} ouvintes ao vivo</span>
+                </span>
+
                 {activeStation && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-green-50 text-green-700 border border-green-200">
                     <MapPin className="w-3 h-3 text-green-600" />
@@ -2276,7 +2384,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* SEÇÃO 5: MAIS OUVIDAS (EM QUADRADINHOS COM CURTIR E DESCURTIR)        */}
+      {/* SEÇÃO 5: MAIS OUVIDAS (EM QUADRADINHOS COM OUVINTES E CURTIR)         */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
@@ -2365,7 +2473,7 @@ const HomePage: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DE FALLBACK COM SITE OFICIAL, CIDADE E ESTADO        */}
+      {/* MINI PLAYER FIXO DE FALLBACK COM OUVINTES AO VIVO, SITE, CIDADE/UF    */}
       {/* ===================================================================== */}
       {localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
@@ -2385,6 +2493,13 @@ const HomePage: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-ping" />
                     Ao vivo
                   </span>
+
+                  {/* CONTADOR DE OUVINTES AO VIVO NO PLAYER (10 A 6.541) */}
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    <Users className="w-3 h-3 text-red-400" />
+                    <span>{activeListenersCount} ouvintes</span>
+                  </span>
+
                   <span className="inline-flex items-center gap-1 text-xs text-gray-300 truncate">
                     <MapPin className="w-3 h-3 text-yellow-400 flex-shrink-0" />
                     {formatStationLocation(activeStation || localActiveStation)}
