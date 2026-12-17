@@ -46,22 +46,17 @@ interface ExtendedRadioStation extends RadioStation {
   song?: string;
 }
 
-// Dados retornados pela API do iTunes
-interface ItunesTrackInfo {
-  trackName: string;
-  artistName: string;
-  artworkUrl: string;
-  trackViewUrl?: string;
-  rawStreamTitle?: string;
+// Tipagem dos dados retornados pela Deezer API
+interface DeezerNowPlaying {
+  trackId: number;
+  title: string;
+  artist: string;
+  albumTitle: string;
+  coverUrl: string;
+  previewUrl?: string;
+  queryUsed: string;
+  fetchedAt: number;
 }
-
-// ============================================================================
-// CONFIGURAÇÃO DE METADADOS EM TEMPO REAL (NOW PLAYING)
-// Se você criar um endpoint próprio (ex: https://api.radiojobs.com.br/metadata?url=),
-// basta colocá-lo abaixo. Caso contrário, usa os fallbacks automáticos.
-// ============================================================================
-const METADATA_API_ENDPOINT = ''; // Ex: 'https://seu-backend.com/api/nowplaying?url='
-const NOW_PLAYING_POLL_INTERVAL_MS = 15000; // Verifica troca de música a cada 15 segundos
 
 // ============================================================================
 // CONFIGURAÇÃO DE COMERCIAIS PRÉ-ROLL (30s, PULAR APÓS 5s)
@@ -127,6 +122,152 @@ const RADIO_BROWSER_MIRRORS = [
   'https://de1.api.radio-browser.info/json',
   'https://fi1.api.radio-browser.info/json',
 ];
+
+// ============================================================================
+// INTEGRAÇÃO DEEZER API (VIA JSONP + CACHE)
+// ============================================================================
+const DEEZER_CACHE_TTL_MS = 1000 * 60 * 5; // 5 minutos
+const deezerMemoryCache = new Map<string, DeezerNowPlaying>();
+
+const DEEZER_FALLBACK_QUERIES = [
+  'sertanejo',
+  'pop hits',
+  'mpb',
+  'rock',
+  'pagode',
+  'forro',
+  'eletronica',
+  'gospel',
+];
+
+const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
+  new Promise((resolve) => {
+    const cleanQuery = query.trim();
+    if (!cleanQuery) {
+      resolve([]);
+      return;
+    }
+
+    const callbackName = `deezerCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const script = document.createElement('script');
+
+    const cleanup = () => {
+      try {
+        delete (window as any)[callbackName];
+      } catch {
+        (window as any)[callbackName] = undefined;
+      }
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      resolve([]);
+    }, 6500);
+
+    (window as any)[callbackName] = (payload: any) => {
+      window.clearTimeout(timeoutId);
+      cleanup();
+      if (payload && Array.isArray(payload.data)) {
+        resolve(payload.data);
+      } else {
+        resolve([]);
+      }
+    };
+
+    const url = `https://api.deezer.com/search?q=${encodeURIComponent(
+      cleanQuery
+    )}&limit=${limit}&output=jsonp&callback=${callbackName}`;
+
+    script.src = url;
+    script.async = true;
+    script.onerror = () => {
+      window.clearTimeout(timeoutId);
+      cleanup();
+      resolve([]);
+    };
+
+    document.body.appendChild(script);
+  });
+
+const buildStationDeezerQuery = (station: ExtendedRadioStation): string => {
+  const directTrack =
+    station.nowPlaying?.trim() || station.currentTrack?.trim() || station.song?.trim();
+  if (directTrack && directTrack.length > 2) {
+    return directTrack.slice(0, 80);
+  }
+
+  const tags = (station.tags || '')
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t && t !== 'radio' && t !== 'fm' && t !== 'am' && t !== 'brazil');
+
+  if (tags.length > 0) {
+    return tags[0];
+  }
+
+  const cleanName = (station.name || '')
+    .replace(/\b(fm|am|radio|rádio|web|ao vivo|hd|brasil|br)\b/gi, '')
+    .replace(/\d+(\.\d+)?/g, '')
+    .trim();
+
+  if (cleanName.length >= 2) {
+    return cleanName.slice(0, 50);
+  }
+
+  return DEEZER_FALLBACK_QUERIES[
+    Math.floor(Math.random() * DEEZER_FALLBACK_QUERIES.length)
+  ];
+};
+
+const fetchDeezerTrackForStation = async (
+  station: ExtendedRadioStation,
+  forceRefresh = false
+): Promise<DeezerNowPlaying | null> => {
+  const cacheKey = station.stationuuid || station.name.trim().toLowerCase();
+  const cached = deezerMemoryCache.get(cacheKey);
+
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < DEEZER_CACHE_TTL_MS) {
+    return cached;
+  }
+
+  const primaryQuery = buildStationDeezerQuery(station);
+  let tracks = await queryDeezerJsonp(primaryQuery, 12);
+
+  if (!tracks || tracks.length === 0) {
+    const fallbackQuery =
+      DEEZER_FALLBACK_QUERIES[Math.floor(Math.random() * DEEZER_FALLBACK_QUERIES.length)];
+    tracks = await queryDeezerJsonp(fallbackQuery, 12);
+  }
+
+  if (!tracks || tracks.length === 0) {
+    return cached || null;
+  }
+
+  const chosen = tracks[Math.floor(Math.random() * tracks.length)];
+  const coverUrl =
+    chosen?.album?.cover_xl ||
+    chosen?.album?.cover_big ||
+    chosen?.album?.cover_medium ||
+    chosen?.album?.cover ||
+    FALLBACK_RADIO_LOGO;
+
+  const result: DeezerNowPlaying = {
+    trackId: Number(chosen?.id || 0),
+    title: String(chosen?.title_short || chosen?.title || 'Música ao vivo').trim(),
+    artist: String(chosen?.artist?.name || 'Artista').trim(),
+    albumTitle: String(chosen?.album?.title || '').trim(),
+    coverUrl,
+    previewUrl: chosen?.preview || undefined,
+    queryUsed: primaryQuery,
+    fetchedAt: Date.now(),
+  };
+
+  deezerMemoryCache.set(cacheKey, result);
+  return result;
+};
 
 // Lista estática de dados das rádios (Stories)
 const STORIES_DATA = [
@@ -238,185 +379,6 @@ interface StationReactionData {
   dislikes: number;
   userReaction: 'like' | 'dislike' | null;
 }
-
-// ============================================================================
-// INTEGRAÇÃO EM TEMPO REAL COM METADADOS DO STREAM + API DO ITUNES
-// ============================================================================
-const itunesQueryCache = new Map<string, ItunesTrackInfo | null>();
-
-// Limpa sujeiras comuns dos títulos enviados por Icecast/Shoutcast
-const cleanStreamTrackTitle = (rawTitle: string): string => {
-  return rawTitle
-    .replace(/\[.*?\]/g, ' ')
-    .replace(/\(ao vivo\)|\(live\)|\(official.*?\)|\(hd\)|\(lyric.*?\)/gi, ' ')
-    .replace(/\b(ao vivo|tocando agora|now playing|hd|hq|www\.[^\s]+|http[^\s]+)\b/gi, ' ')
-    .replace(/[|_•]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-};
-
-// Lê o título exato da música que está tocando no stream da rádio
-const fetchLiveStreamTitle = async (streamUrl?: string): Promise<string | null> => {
-  if (!streamUrl || !streamUrl.startsWith('http')) return null;
-
-  // 1. Se você configurar um backend próprio em METADATA_API_ENDPOINT, ele tem prioridade
-  if (METADATA_API_ENDPOINT) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${METADATA_API_ENDPOINT}${encodeURIComponent(streamUrl)}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (res.ok) {
-        const json = await res.json();
-        const title = json?.title || json?.nowPlaying || json?.song || json?.track;
-        if (typeof title === 'string' && title.trim().length > 2) {
-          return cleanStreamTrackTitle(title);
-        }
-      }
-    } catch {
-      // Segue para próximo método
-    }
-  }
-
-  // 2. Tentativa direta para servidores Icecast (status-json.xsl) na mesma origem do stream
-  try {
-    const parsedUrl = new URL(streamUrl);
-    const statusJsonUrl = `${parsedUrl.origin}/status-json.xsl`;
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(statusJsonUrl)}`;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
-    const res = await fetch(proxyUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const text = await res.text();
-      if (text.trim().startsWith('{')) {
-        const data = JSON.parse(text);
-        const source = data?.icestats?.source;
-        const list = Array.isArray(source) ? source : source ? [source] : [];
-        const matched =
-          list.find((s: any) => s?.listenurl && streamUrl.includes(String(s.listenurl).split('/').pop() || '')) ||
-          list[0];
-        const title = matched?.title || matched?.yp_currently_playing;
-        if (typeof title === 'string' && title.trim().length > 2) {
-          return cleanStreamTrackTitle(title);
-        }
-      }
-    }
-  } catch {
-    // Segue para próximo método
-  }
-
-  // 3. Tentativa para servidores Shoutcast (7.html)
-  try {
-    const parsedUrl = new URL(streamUrl);
-    const shoutcastUrl = `${parsedUrl.origin}/7.html`;
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(shoutcastUrl)}`;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
-    const res = await fetch(proxyUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const html = await res.text();
-      const bodyMatch = html.match(/<body[^>]*>([^<]+)<\/body>/i);
-      if (bodyMatch && bodyMatch[1]) {
-        const parts = bodyMatch[1].split(',');
-        if (parts.length >= 7) {
-          const songTitle = parts.slice(6).join(',').trim();
-          if (songTitle.length > 2) {
-            return cleanStreamTrackTitle(songTitle);
-          }
-        }
-      }
-    }
-  } catch {
-    // Sem metadados disponíveis via proxy público
-  }
-
-  return null;
-};
-
-const buildItunesSearchQuery = (station: ExtendedRadioStation, customTrack?: string | null): string => {
-  const directTrack =
-    customTrack?.trim() ||
-    station.nowPlaying?.trim() ||
-    station.currentTrack?.trim() ||
-    station.song?.trim();
-
-  if (directTrack && directTrack.length > 2) {
-    return cleanStreamTrackTitle(directTrack);
-  }
-
-  // Fallback: usa a primeira tag musical relevante da estação (ex: sertanejo, pop, rock, mpb)
-  const ignoredTags = new Set([
-    'radio', 'brazil', 'brasil', 'fm', 'am', 'web', 'online', 'live',
-    'music', 'musica', 'news', 'noticias', 'talk', 'sports', 'esportes'
-  ]);
-  if (station.tags && station.tags.trim().length > 0) {
-    const tagList = station.tags
-      .split(',')
-      .map((t) => t.trim())
-      .filter((t) => t.length >= 3 && !ignoredTags.has(t.toLowerCase()));
-    if (tagList.length > 0) {
-      return tagList[0];
-    }
-  }
-
-  // Último fallback: limpa palavras genéricas do nome da rádio
-  const cleanedName = station.name
-    .replace(/\b(rádio|radio|fm|am|web|online|brasil|brazil|ao vivo|live|\d+(\.\d+)?)\b/gi, '')
-    .trim();
-
-  return cleanedName.length >= 3 ? cleanedName : station.name.trim();
-};
-
-const fetchItunesTrackInfo = async (searchTerm: string): Promise<ItunesTrackInfo | null> => {
-  const normalizedTerm = cleanStreamTrackTitle(searchTerm);
-  if (!normalizedTerm || normalizedTerm.length < 2) return null;
-
-  const cacheKey = normalizedTerm.toLowerCase();
-  if (itunesQueryCache.has(cacheKey)) {
-    return itunesQueryCache.get(cacheKey) || null;
-  }
-
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
-      normalizedTerm
-    )}&entity=song&country=BR&limit=1`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      itunesQueryCache.set(cacheKey, null);
-      return null;
-    }
-
-    const data = await response.json();
-    const item = data?.results?.[0];
-    if (!item || !item.trackName || !item.artistName) {
-      itunesQueryCache.set(cacheKey, null);
-      return null;
-    }
-
-    const trackInfo: ItunesTrackInfo = {
-      trackName: item.trackName,
-      artistName: item.artistName,
-      artworkUrl: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
-      trackViewUrl: item.trackViewUrl,
-      rawStreamTitle: normalizedTerm,
-    };
-
-    itunesQueryCache.set(cacheKey, trackInfo);
-    return trackInfo;
-  } catch (err) {
-    console.warn('Erro ao consultar a API do iTunes:', err);
-    itunesQueryCache.set(cacheKey, null);
-    return null;
-  }
-};
 
 const generateRandomLiveListeners = (): number => {
   return (
@@ -551,12 +513,16 @@ const formatReactionCount = (count: number): string => {
   return String(count);
 };
 
-const updateSocialMetaTags = (station?: ExtendedRadioStation | null) => {
+const updateSocialMetaTags = (
+  station?: ExtendedRadioStation | null,
+  deezerTrack?: DeezerNowPlaying | null
+) => {
   const stationName = station?.name?.trim() || 'Rádio Jobs';
   const stationLogo =
-    station?.favicon && station.favicon.startsWith('http')
+    deezerTrack?.coverUrl ||
+    (station?.favicon && station.favicon.startsWith('http')
       ? station.favicon
-      : RADIOJOBS_BRAND_LOGO;
+      : RADIOJOBS_BRAND_LOGO);
 
   const sharePageUrl = station
     ? `${SITE_SHARE_URL}/?radio=${encodeURIComponent(stationName)}&logo=${encodeURIComponent(
@@ -564,8 +530,9 @@ const updateSocialMetaTags = (station?: ExtendedRadioStation | null) => {
       )}&brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`
     : SITE_SHARE_URL;
 
+  const trackLabel = deezerTrack ? ` • ${deezerTrack.artist} - ${deezerTrack.title}` : '';
   const title = station
-    ? `Estou ouvindo ${stationName} ao vivo na Rádio Jobs!`
+    ? `Estou ouvindo ${stationName}${trackLabel} ao vivo na Rádio Jobs!`
     : 'Rádio Jobs - Ouça rádios brasileiras ao vivo';
 
   const description = station
@@ -606,7 +573,11 @@ const loadImageForCanvas = (src: string): Promise<HTMLImageElement | null> =>
     img.src = src;
   });
 
-const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: string) => {
+const downloadInstagramShareCard = async (
+  stationName: string,
+  stationLogoUrl: string,
+  trackSubtitle?: string
+) => {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1080;
@@ -665,15 +636,23 @@ const downloadInstagramShareCard = async (stationName: string, stationLogoUrl: s
   ctx.textAlign = 'center';
   const truncatedName =
     stationName.length > 26 ? `${stationName.slice(0, 25)}...` : stationName;
-  ctx.fillText(truncatedName, 540, 775);
+  ctx.fillText(truncatedName, 540, 760);
+
+  if (trackSubtitle) {
+    ctx.fillStyle = '#86efac';
+    ctx.font = 'bold 28px sans-serif';
+    const truncatedTrack =
+      trackSubtitle.length > 42 ? `${trackSubtitle.slice(0, 41)}...` : trackSubtitle;
+    ctx.fillText(truncatedTrack, 540, 808);
+  }
 
   ctx.fillStyle = '#facc15';
   ctx.font = 'bold 34px sans-serif';
-  ctx.fillText('Ouça grátis agora em:', 540, 855);
+  ctx.fillText('Ouça grátis agora em:', 540, 868);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 42px sans-serif';
-  ctx.fillText('www.radiojobs.com.br', 540, 915);
+  ctx.fillText('www.radiojobs.com.br', 540, 922);
 
   try {
     const dataUrl = canvas.toDataURL('image/png');
@@ -758,15 +737,12 @@ const HomePage: React.FC = () => {
     currentStation,
     isPlaying: contextIsPlaying,
     togglePlay,
-    currentTrack: contextCurrentTrack,
-    nowPlaying: contextNowPlaying,
   } = radioContext || {};
 
   // States do player integrado / fallback direto
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const adAudioRef = useRef<HTMLAudioElement | null>(null);
   const adTimerRef = useRef<number | null>(null);
-  const lastDetectedTrackRef = useRef<Record<string, string>>({});
 
   const [localActiveStation, setLocalActiveStation] = useState<ExtendedRadioStation | null>(null);
   const [localIsPlaying, setLocalIsPlaying] = useState(false);
@@ -775,8 +751,9 @@ const HomePage: React.FC = () => {
   const [localMuted, setLocalMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Mapa de informações do iTunes por stationuuid
-  const [itunesTracksMap, setItunesTracksMap] = useState<Record<string, ItunesTrackInfo | null>>({});
+  // Mapa de músicas e capas capturadas pela Deezer API por estação
+  const [deezerTracksMap, setDeezerTracksMap] = useState<Record<string, DeezerNowPlaying>>({});
+  const [loadingDeezerTrack, setLoadingDeezerTrack] = useState(false);
 
   // ============================================================================
   // ESTADOS DO COMERCIAL PRÉ-ROLL (30s, PULAR APÓS 5s)
@@ -791,6 +768,30 @@ const HomePage: React.FC = () => {
   const [stationListenersMap, setStationListenersMap] = useState<Record<string, number>>({});
   const [defaultGlobalListeners, setDefaultGlobalListeners] = useState<number>(() =>
     generateRandomLiveListeners()
+  );
+
+  const syncDeezerForStation = useCallback(
+    async (station?: ExtendedRadioStation | null, forceRefresh = false) => {
+      if (!station) return null;
+      const key = station.stationuuid || station.name.trim().toLowerCase();
+      setLoadingDeezerTrack(true);
+      try {
+        const track = await fetchDeezerTrackForStation(station, forceRefresh);
+        if (track) {
+          setDeezerTracksMap((prev) => ({
+            ...prev,
+            [key]: track,
+          }));
+        }
+        return track;
+      } catch (err) {
+        console.warn('Falha ao consultar Deezer API:', err);
+        return null;
+      } finally {
+        setLoadingDeezerTrack(false);
+      }
+    },
+    []
   );
 
   const getStationListenersCount = useCallback(
@@ -921,89 +922,22 @@ const HomePage: React.FC = () => {
 
   const isAudioPlaying: boolean = currentStation ? Boolean(contextIsPlaying) : localIsPlaying;
 
-  // Texto de faixa atual vindo do contexto (se existir)
-  const activeContextTrackString: string | null =
-    (typeof contextCurrentTrack === 'string' && contextCurrentTrack) ||
-    (typeof contextNowPlaying === 'string' && contextNowPlaying) ||
-    (contextCurrentTrack?.title ? `${contextCurrentTrack.artist || ''} ${contextCurrentTrack.title}`.trim() : null);
+  const activeDeezerTrack: DeezerNowPlaying | null = activeStation
+    ? deezerTracksMap[activeStation.stationuuid || activeStation.name.trim().toLowerCase()] || null
+    : null;
 
-  // ============================================================================
-  // MONITORAMENTO EM TEMPO REAL DA MÚSICA EXATA DA RÁDIO ATIVA
-  // Sempre que a música mudar no stream ou no contexto, consulta o iTunes
-  // e atualiza imediatamente: nome da música, artista e capa do álbum
-  // ============================================================================
+  // Busca música e capa na Deezer sempre que a estação ativa mudar e atualiza a cada 45s
   useEffect(() => {
-    if (!activeStation?.stationuuid) return;
+    if (!activeStation) return;
 
-    let cancelled = false;
-    const stationUuid = activeStation.stationuuid;
-    const streamUrl = activeStation.url_resolved || activeStation.url;
+    syncDeezerForStation(activeStation, false);
 
-    const syncLiveTrackWithItunes = async (forceFallbackIfEmpty = false) => {
-      // 1. Prioriza faixa enviada em tempo real pelo RadioContext
-      let detectedTitle = activeContextTrackString?.trim() || null;
+    const refreshInterval = window.setInterval(() => {
+      syncDeezerForStation(activeStation, true);
+    }, 45000);
 
-      // 2. Se o contexto não trouxe faixa, busca direto do stream (Icecast/Shoutcast)
-      if (!detectedTitle && streamUrl) {
-        detectedTitle = await fetchLiveStreamTitle(streamUrl);
-      }
-
-      if (cancelled) return;
-
-      // 3. Se detectou uma nova música exata, busca no iTunes e troca artista + capa
-      if (detectedTitle && detectedTitle.length > 2) {
-        const normalized = detectedTitle.toLowerCase();
-        if (lastDetectedTrackRef.current[stationUuid] !== normalized) {
-          lastDetectedTrackRef.current[stationUuid] = normalized;
-          const info = await fetchItunesTrackInfo(detectedTitle);
-          if (!cancelled) {
-            setItunesTracksMap((prev) => ({
-              ...prev,
-              [stationUuid]: info || {
-                trackName: detectedTitle,
-                artistName: activeStation.name.trim(),
-                artworkUrl: activeStation.favicon || RADIOJOBS_BRAND_LOGO,
-                rawStreamTitle: detectedTitle,
-              },
-            }));
-          }
-        }
-        return;
-      }
-
-      // 4. Fallback apenas na carga inicial caso o stream não envie metadados
-      if (forceFallbackIfEmpty && !itunesTracksMap[stationUuid]) {
-        const fallbackQuery = buildItunesSearchQuery(activeStation, null);
-        const info = await fetchItunesTrackInfo(fallbackQuery);
-        if (!cancelled && info) {
-          setItunesTracksMap((prev) => ({ ...prev, [stationUuid]: info }));
-        }
-      }
-    };
-
-    // Verifica imediatamente ao abrir/trocar de rádio
-    syncLiveTrackWithItunes(true);
-
-    // Faz polling periódico para detectar automaticamente toda troca de música
-    const pollInterval = window.setInterval(() => {
-      if (!isPlayingAd) {
-        syncLiveTrackWithItunes(false);
-      }
-    }, NOW_PLAYING_POLL_INTERVAL_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(pollInterval);
-    };
-  }, [
-    activeStation?.stationuuid,
-    activeStation?.url_resolved,
-    activeStation?.url,
-    activeStation?.name,
-    activeStation?.tags,
-    activeContextTrackString,
-    isPlayingAd,
-  ]);
+    return () => window.clearInterval(refreshInterval);
+  }, [activeStation?.stationuuid, activeStation?.name, syncDeezerForStation]);
 
   useEffect(() => {
     if (!baseActiveStation?.stationuuid) {
@@ -1034,8 +968,8 @@ const HomePage: React.FC = () => {
   }, [baseActiveStation?.stationuuid]);
 
   useEffect(() => {
-    updateSocialMetaTags(activeStation);
-  }, [activeStation]);
+    updateSocialMetaTags(activeStation, activeDeezerTrack);
+  }, [activeStation, activeDeezerTrack]);
 
   // Pools completos e listas exibidas
   const [brazilPool, setBrazilPool] = useState<ExtendedRadioStation[]>([]);
@@ -1057,6 +991,31 @@ const HomePage: React.FC = () => {
   const [loadingPlayingNow, setLoadingPlayingNow] = useState(true);
   const [isRefreshingPlayingNow, setIsRefreshingPlayingNow] = useState(false);
 
+  // Pré-carrega músicas e capas da Deezer para as rádios exibidas em "Tocando agora nas rádios"
+  useEffect(() => {
+    if (!playingNowList || playingNowList.length === 0) return;
+    let cancelled = false;
+
+    const loadBatchDeezer = async () => {
+      for (const st of playingNowList) {
+        if (cancelled) break;
+        const key = st.stationuuid || st.name.trim().toLowerCase();
+        if (!deezerTracksMap[key]) {
+          const track = await fetchDeezerTrackForStation(st, false);
+          if (!cancelled && track) {
+            setDeezerTracksMap((prev) => ({ ...prev, [key]: track }));
+          }
+        }
+      }
+    };
+
+    loadBatchDeezer();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playingNowList]);
+
   const [loadingPopular, setLoadingPopular] = useState(false);
   const [loadingBrazil, setLoadingBrazil] = useState(false);
 
@@ -1072,51 +1031,6 @@ const HomePage: React.FC = () => {
   const [stateStations, setStateStations] = useState<ExtendedRadioStation[]>([]);
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
-
-  // Busca informações do iTunes em lote para as seções:
-  // "Tocando agora nas rádios", "Rádios do Brasil" e "Em Destaque"
-  useEffect(() => {
-    const targetStations = [...playingNowList, ...brazilStations, ...featuredStations];
-    const pendingStations = targetStations.filter(
-      (st) => st.stationuuid && itunesTracksMap[st.stationuuid] === undefined
-    );
-
-    if (pendingStations.length === 0) return;
-
-    let cancelled = false;
-
-    const loadItunesBatch = async () => {
-      const uniqueStations = Array.from(
-        new Map(pendingStations.map((st) => [st.stationuuid, st])).values()
-      ).slice(0, 16);
-
-      const results = await Promise.all(
-        uniqueStations.map(async (st) => {
-          const query = buildItunesSearchQuery(st);
-          const info = await fetchItunesTrackInfo(query);
-          return [st.stationuuid, info] as const;
-        })
-      );
-
-      if (!cancelled) {
-        setItunesTracksMap((prev) => {
-          const next = { ...prev };
-          for (const [uuid, info] of results) {
-            if (next[uuid] === undefined) {
-              next[uuid] = info;
-            }
-          }
-          return next;
-        });
-      }
-    };
-
-    loadItunesBatch();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [playingNowList, brazilStations, featuredStations, itunesTracksMap]);
 
   // Controla volume/mute no elemento <audio> de rádio e no de comercial
   useEffect(() => {
@@ -1149,6 +1063,8 @@ const HomePage: React.FC = () => {
   // Inicia diretamente a estação (chamado após o comercial terminar ou ser pulado)
   const startStationDirect = useCallback(
     async (station: ExtendedRadioStation) => {
+      syncDeezerForStation(station, false);
+
       const isSameInContext = currentStation?.stationuuid === station.stationuuid;
 
       if (isSameInContext && typeof togglePlay === 'function') {
@@ -1174,7 +1090,7 @@ const HomePage: React.FC = () => {
       await playWithLocalPlayer(station);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentStation, togglePlay, playStation]
+    [currentStation, togglePlay, playStation, syncDeezerForStation]
   );
 
   // Encerra o comercial atual e começa a rádio pendente
@@ -1206,11 +1122,13 @@ const HomePage: React.FC = () => {
   // Dispara comercial de 30s (pulável após 5s) antes de abrir a rádio
   const startPreRollAdForStation = useCallback(
     (station: ExtendedRadioStation) => {
+      // Já antecipa a busca da música e capa na Deezer enquanto o anúncio toca
+      syncDeezerForStation(station, false);
+
       if (adTimerRef.current) {
         window.clearInterval(adTimerRef.current);
         adTimerRef.current = null;
       }
-      // Pausa rádio atual se estiver tocando
       if (audioRef.current) {
         audioRef.current.pause();
       }
@@ -1224,7 +1142,6 @@ const HomePage: React.FC = () => {
       setIsPlayingAd(true);
       setAudioError(null);
 
-      // Toca o áudio do comercial
       setTimeout(() => {
         if (adAudioRef.current) {
           adAudioRef.current.src = ad.audioUrl;
@@ -1236,7 +1153,6 @@ const HomePage: React.FC = () => {
         }
       }, 50);
 
-      // Contagem regressiva
       const startTime = Date.now();
       adTimerRef.current = window.setInterval(() => {
         const elapsed = Math.floor((Date.now() - startTime) / 1000);
@@ -1249,7 +1165,7 @@ const HomePage: React.FC = () => {
         }
       }, 250);
     },
-    [localMuted, localVolume, finishAdAndPlayStation]
+    [localMuted, localVolume, finishAdAndPlayStation, syncDeezerForStation]
   );
 
   // Função centralizada de compartilhamento
@@ -1262,13 +1178,19 @@ const HomePage: React.FC = () => {
       if (e) e.stopPropagation();
 
       const stationToShare = targetStation || activeStation;
+      const stationKey = stationToShare
+        ? stationToShare.stationuuid || stationToShare.name.trim().toLowerCase()
+        : '';
+      const stationTrack = stationKey ? deezerTracksMap[stationKey] : null;
+
       const stationName = stationToShare?.name?.trim() || 'Rádio Jobs';
       const stationLogo =
-        stationToShare?.favicon && stationToShare.favicon.startsWith('http')
+        stationTrack?.coverUrl ||
+        (stationToShare?.favicon && stationToShare.favicon.startsWith('http')
           ? stationToShare.favicon
-          : RADIOJOBS_BRAND_LOGO;
+          : RADIOJOBS_BRAND_LOGO);
 
-      updateSocialMetaTags(stationToShare);
+      updateSocialMetaTags(stationToShare, stationTrack);
 
       const shareUrl = stationToShare
         ? `${SITE_SHARE_URL}/?radio=${encodeURIComponent(stationName)}&logo=${encodeURIComponent(
@@ -1277,8 +1199,11 @@ const HomePage: React.FC = () => {
         : `${SITE_SHARE_URL}/?brandLogo=${encodeURIComponent(RADIOJOBS_BRAND_LOGO)}`;
 
       const locationLabel = stationToShare ? ` (${formatStationLocation(stationToShare)})` : '';
+      const trackText = stationTrack
+        ? ` — Tocando "${stationTrack.title}" de ${stationTrack.artist}`
+        : '';
       const shareText = stationToShare
-        ? `📻 Estou ouvindo ${stationName}${locationLabel} ao vivo na Rádio Jobs! Acesse e ouça grátis:`
+        ? `📻 Estou ouvindo ${stationName}${locationLabel}${trackText} ao vivo na Rádio Jobs! Acesse e ouça grátis:`
         : `📻 Ouça as melhores rádios do Brasil ao vivo na Rádio Jobs!`;
 
       const encodedUrl = encodeURIComponent(shareUrl);
@@ -1326,7 +1251,11 @@ const HomePage: React.FC = () => {
           console.warn('Não foi possível copiar automaticamente:', err);
         }
 
-        await downloadInstagramShareCard(stationName, stationLogo);
+        await downloadInstagramShareCard(
+          stationName,
+          stationLogo,
+          stationTrack ? `${stationTrack.artist} - ${stationTrack.title}` : undefined
+        );
 
         setShareFeedback(
           `Card da "${stationName}" baixado e link ${SITE_SHARE_URL} copiado! Cole no seu Instagram.`
@@ -1336,7 +1265,7 @@ const HomePage: React.FC = () => {
         window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
       }
     },
-    [activeStation]
+    [activeStation, deezerTracksMap]
   );
 
   const renderLikeDislikeButtons = (station: ExtendedRadioStation, variant: 'square' | 'card' = 'card') => {
@@ -1592,6 +1521,7 @@ const HomePage: React.FC = () => {
     if (!streamUrl || !audioRef.current) return;
 
     setAudioError(null);
+    syncDeezerForStation(station, false);
 
     if (localActiveStation?.stationuuid === station.stationuuid) {
       if (localIsPlaying) {
@@ -1639,17 +1569,18 @@ const HomePage: React.FC = () => {
       currentStation?.stationuuid === station.stationuuid ||
       localActiveStation?.stationuuid === station.stationuuid;
 
-    // Se já é a rádio ativa, apenas pausa/retoma sem repetir comercial
     if (isSameStation && !isPlayingAd) {
       await startStationDirect(station);
       return;
     }
 
-    // Nova rádio -> toca comercial de 30 segundos (pode pular após 5s)
     startPreRollAdForStation(station);
   };
 
-  const formatStationSubtitle = (station: ExtendedRadioStation) => {
+  const formatStationSubtitle = (station: ExtendedRadioStation, track?: DeezerNowPlaying | null) => {
+    if (track && track.title && track.artist) {
+      return `${track.artist} - ${track.title}`;
+    }
     if (station.tags && station.tags.trim().length > 0) {
       return station.tags
         .split(',')
@@ -1701,7 +1632,10 @@ const HomePage: React.FC = () => {
           const homepageUrl = normalizeHomepageUrl(station.homepage);
           const locationLabel = formatStationLocation(station);
           const listenersCount = getStationListenersCount(station.stationuuid).toLocaleString('pt-BR');
-          const itunesCover = itunesTracksMap[station.stationuuid]?.artworkUrl;
+          const stationKey = station.stationuuid || station.name.trim().toLowerCase();
+          const deezerTrack = deezerTracksMap[stationKey] || null;
+          const displayCover =
+            (isSelected && deezerTrack?.coverUrl) || station.favicon || FALLBACK_RADIO_LOGO;
 
           return (
             <div
@@ -1714,10 +1648,10 @@ const HomePage: React.FC = () => {
               }`}
             >
               <img
-                src={isSelected && itunesCover ? itunesCover : station.favicon || FALLBACK_RADIO_LOGO}
-                alt={station.name}
+                src={displayCover}
+                alt={deezerTrack ? `${deezerTrack.artist} - ${deezerTrack.title}` : station.name}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                  (e.currentTarget as HTMLImageElement).src = station.favicon || FALLBACK_RADIO_LOGO;
                 }}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
@@ -1784,6 +1718,12 @@ const HomePage: React.FC = () => {
                   {station.name.trim()}
                 </h3>
 
+                {isSelected && deezerTrack && (
+                  <p className="text-[10px] font-semibold text-yellow-300 truncate">
+                    ♪ {deezerTrack.artist} - {deezerTrack.title}
+                  </p>
+                )}
+
                 {renderLikeDislikeButtons(station, 'square')}
 
                 <div className="flex items-center justify-center bg-white/90 backdrop-blur-xs rounded-full px-1.5 py-0.5">
@@ -1802,8 +1742,7 @@ const HomePage: React.FC = () => {
     isLoadingList: boolean,
     emptyText: string,
     skeletonCount = 8,
-    extraGridClass = '',
-    showItunesInfo = false
+    extraGridClass = ''
   ) => {
     if (isLoadingList) {
       return (
@@ -1845,7 +1784,9 @@ const HomePage: React.FC = () => {
           const homepageUrl = normalizeHomepageUrl(station.homepage);
           const locationLabel = formatStationLocation(station);
           const listenersCount = getStationListenersCount(station.stationuuid).toLocaleString('pt-BR');
-          const itunesInfo = showItunesInfo ? itunesTracksMap[station.stationuuid] : null;
+          const stationKey = station.stationuuid || station.name.trim().toLowerCase();
+          const deezerTrack = deezerTracksMap[stationKey] || null;
+          const cardImageSrc = deezerTrack?.coverUrl || station.favicon || FALLBACK_RADIO_LOGO;
 
           return (
             <div
@@ -1860,14 +1801,10 @@ const HomePage: React.FC = () => {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3.5">
                 <div className="relative w-full aspect-square sm:w-16 sm:h-16 sm:aspect-auto rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
                   <img
-                    src={
-                      (isSelected && itunesInfo?.artworkUrl) ||
-                      station.favicon ||
-                      FALLBACK_RADIO_LOGO
-                    }
-                    alt={itunesInfo?.trackName || station.name}
+                    src={cardImageSrc}
+                    alt={deezerTrack ? `${deezerTrack.artist} - ${deezerTrack.title}` : station.name}
                     onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                      (e.currentTarget as HTMLImageElement).src = station.favicon || FALLBACK_RADIO_LOGO;
                     }}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                   />
@@ -1932,39 +1869,13 @@ const HomePage: React.FC = () => {
                       </span>
                     </div>
 
-                    {/* Informações de Música, Artista e Capa atualizadas via API do iTunes */}
-                    {showItunesInfo && itunesInfo ? (
-                      <div
-                        className="mt-1.5 flex items-center gap-2 bg-gray-50 border border-gray-200/80 rounded-lg p-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                        title={`${itunesInfo.trackName} — ${itunesInfo.artistName}`}
-                      >
-                        {itunesInfo.artworkUrl && (
-                          <img
-                            src={itunesInfo.artworkUrl}
-                            alt={itunesInfo.trackName}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
-                            }}
-                            className="w-7 h-7 rounded object-cover flex-shrink-0 border border-gray-200"
-                          />
-                        )}
-                        <div className="min-w-0 flex-1 leading-tight">
-                          <p className="text-[11px] font-bold text-gray-900 truncate flex items-center gap-1">
-                            <Music className="w-2.5 h-2.5 text-pink-600 flex-shrink-0" />
-                            <span className="truncate">{itunesInfo.trackName}</span>
-                          </p>
-                          <p className="text-[10px] text-gray-600 truncate">
-                            {itunesInfo.artistName}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] sm:text-xs text-gray-500 truncate flex items-center gap-1 mt-0.5 capitalize">
-                        <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
-                        {formatStationSubtitle(station)}
-                      </p>
-                    )}
+                    <p
+                      title={formatStationSubtitle(station, deezerTrack)}
+                      className="text-[11px] sm:text-xs text-gray-600 font-medium truncate flex items-center gap-1 mt-0.5"
+                    >
+                      <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
+                      <span className="truncate">{formatStationSubtitle(station, deezerTrack)}</span>
+                    </p>
 
                     {homepageUrl && (
                       <a
@@ -2077,7 +1988,7 @@ const HomePage: React.FC = () => {
 
   useEffect(() => {
     document.title = 'Rádio Jobs - Ouça rádios brasileiras';
-    updateSocialMetaTags(null);
+    updateSocialMetaTags(null, null);
 
     const shuffledStories = [...STORIES_DATA].sort(() => Math.random() - 0.5);
     setStories(shuffledStories);
@@ -2186,12 +2097,11 @@ const HomePage: React.FC = () => {
 
   const activeHomepageUrl = normalizeHomepageUrl(activeStation?.homepage);
   const activeListenersCount = getStationListenersCount(activeStation?.stationuuid).toLocaleString('pt-BR');
-  const activeItunesInfo = activeStation ? itunesTracksMap[activeStation.stationuuid] : null;
-  const localActiveItunesInfo = localActiveStation
-    ? itunesTracksMap[localActiveStation.stationuuid]
-    : null;
   const canSkipAd = isPlayingAd && currentAd ? adElapsed >= currentAd.skipAfterSeconds : false;
   const secondsUntilSkip = currentAd ? Math.max(0, currentAd.skipAfterSeconds - adElapsed) : 0;
+
+  const activeStatusArtwork =
+    activeDeezerTrack?.coverUrl || activeStation?.favicon || RADIOJOBS_BRAND_LOGO;
 
   return (
     <div className="flex flex-col pb-28">
@@ -2436,17 +2346,22 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA */}
+      {/* BARRA DE STATUS DA RÁDIO TOCANDO AGORA (COM MÚSICA E CAPA DEEZER) */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-8">
         <div className="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-sm flex flex-col lg:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
             <img
-              src={activeItunesInfo?.artworkUrl || activeStation?.favicon || RADIOJOBS_BRAND_LOGO}
-              alt={activeItunesInfo?.trackName || activeStation?.name || 'Rádio Jobs'}
+              src={activeStatusArtwork}
+              alt={
+                activeDeezerTrack
+                  ? `${activeDeezerTrack.artist} - ${activeDeezerTrack.title}`
+                  : activeStation?.name || 'Rádio Jobs'
+              }
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
+                (e.currentTarget as HTMLImageElement).src =
+                  activeStation?.favicon || RADIOJOBS_BRAND_LOGO;
               }}
-              className="w-12 h-12 rounded-xl object-cover border border-gray-200 flex-shrink-0"
+              className="w-14 h-14 rounded-xl object-cover border border-gray-200 flex-shrink-0 shadow-xs"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
@@ -2469,6 +2384,12 @@ const HomePage: React.FC = () => {
                     {formatStationLocation(activeStation)}
                   </span>
                 )}
+
+                {activeStation && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-purple-50 text-purple-700 border border-purple-200">
+                    Deezer Live
+                  </span>
+                )}
               </div>
 
               <p className="text-sm sm:text-base font-bold text-gray-900 truncate mt-0.5">
@@ -2477,14 +2398,23 @@ const HomePage: React.FC = () => {
                   : 'Ouça rádios ao vivo em www.radiojobs.com.br'}
               </p>
 
-              {/* Exibe música e artista exatos encontrados pela API do iTunes */}
-              {activeStation && activeItunesInfo && (
-                <p className="text-xs text-gray-600 truncate flex items-center gap-1 mt-0.5">
-                  <Music className="w-3.5 h-3.5 text-pink-600 flex-shrink-0" />
-                  <span className="font-semibold text-gray-900">{activeItunesInfo.trackName}</span>
-                  <span>—</span>
-                  <span className="truncate">{activeItunesInfo.artistName}</span>
-                </p>
+              {activeStation && (
+                <div className="mt-0.5 flex items-center gap-2 text-xs font-semibold text-gray-700 truncate">
+                  {loadingDeezerTrack && !activeDeezerTrack ? (
+                    <span className="inline-flex items-center gap-1 text-gray-500">
+                      <Loader2 className="w-3 h-3 animate-spin text-purple-600" />
+                      Buscando música e capa na Deezer...
+                    </span>
+                  ) : activeDeezerTrack ? (
+                    <span className="inline-flex items-center gap-1.5 text-gray-800 truncate">
+                      <Music className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                      <span className="truncate">
+                        {activeDeezerTrack.artist} — <strong>{activeDeezerTrack.title}</strong>
+                        {activeDeezerTrack.albumTitle ? ` (${activeDeezerTrack.albumTitle})` : ''}
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
               )}
 
               {activeStation && activeHomepageUrl && (
@@ -2502,6 +2432,16 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-center">
+            {activeStation && (
+              <button
+                type="button"
+                onClick={() => syncDeezerForStation(activeStation, true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-purple-600 text-white hover:bg-purple-700 transition shadow-xs"
+                title="Atualizar música e capa via Deezer API"
+              >
+                <Music className="w-3.5 h-3.5" /> Atualizar Faixa
+              </button>
+            )}
             {activeStation && activeHomepageUrl && (
               <a
                 href={activeHomepageUrl}
@@ -2572,7 +2512,7 @@ const HomePage: React.FC = () => {
         ))}
       </section>
 
-      {/* SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS (COM API DO ITUNES) */}
+      {/* SEÇÃO 1: TOCANDO AGORA NAS RÁDIOS */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
           <div className="flex items-center gap-2.5">
@@ -2591,7 +2531,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Clique no botão Play para ouvir ao vivo ou confira música e artista via iTunes
+                Músicas e capas sincronizadas com a Deezer • Clique no botão Play para ouvir ao vivo
               </p>
             </div>
           </div>
@@ -2611,8 +2551,7 @@ const HomePage: React.FC = () => {
           loadingPlayingNow,
           'Nenhuma rádio ao vivo disponível no momento.',
           8,
-          `transition-opacity duration-300 ${isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'}`,
-          true
+          `transition-opacity duration-300 ${isRefreshingPlayingNow ? 'opacity-40' : 'opacity-100'}`
         )}
       </section>
 
@@ -2824,7 +2763,7 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* SEÇÃO 4: RÁDIOS DO BRASIL (COM API DO ITUNES) */}
+      {/* SEÇÃO 4: RÁDIOS DO BRASIL */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
           <div className="flex items-center gap-2.5">
@@ -2856,8 +2795,7 @@ const HomePage: React.FC = () => {
           loadingBrazil,
           'Nenhuma estação brasileira disponível no momento.',
           SECTION_DISPLAY_COUNT,
-          `transition-opacity duration-300 ${isRefreshingBrazil ? 'opacity-40' : 'opacity-100'}`,
-          true
+          `transition-opacity duration-300 ${isRefreshingBrazil ? 'opacity-40' : 'opacity-100'}`
         )}
       </section>
 
@@ -2897,7 +2835,7 @@ const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* SEÇÃO 6: EM DESTAQUE (COM API DO ITUNES) */}
+      {/* SEÇÃO 6: EM DESTAQUE */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex items-center justify-between mb-4 md:mb-6">
           <div className="flex items-center gap-2.5">
@@ -2912,7 +2850,7 @@ const HomePage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Estações selecionadas em destaque com player integrado e informações do iTunes
+                Estações selecionadas em destaque com player integrado e capa Deezer
               </p>
             </div>
           </div>
@@ -2923,8 +2861,7 @@ const HomePage: React.FC = () => {
           loadingPopular,
           'Nenhuma estação em destaque agora.',
           SECTION_DISPLAY_COUNT,
-          `transition-opacity duration-300 ${isRefreshingFeatured ? 'opacity-40' : 'opacity-100'}`,
-          true
+          `transition-opacity duration-300 ${isRefreshingFeatured ? 'opacity-40' : 'opacity-100'}`
         )}
       </section>
 
@@ -3051,7 +2988,7 @@ const HomePage: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DA RÁDIO (COM INFO E CAPA DO ITUNES)                 */}
+      {/* MINI PLAYER FIXO DA RÁDIO (COM MÚSICA E CAPA DEEZER)                  */}
       {/* ===================================================================== */}
       {!isPlayingAd && localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
@@ -3059,15 +2996,18 @@ const HomePage: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <img
                 src={
-                  localActiveItunesInfo?.artworkUrl ||
+                  deezerTracksMap[
+                    localActiveStation.stationuuid || localActiveStation.name.trim().toLowerCase()
+                  ]?.coverUrl ||
                   localActiveStation.favicon ||
                   RADIOJOBS_BRAND_LOGO
                 }
-                alt={localActiveItunesInfo?.trackName || localActiveStation.name}
+                alt={localActiveStation.name}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
+                  (e.currentTarget as HTMLImageElement).src =
+                    localActiveStation.favicon || RADIOJOBS_BRAND_LOGO;
                 }}
-                className="w-11 h-11 rounded-xl object-cover border border-gray-700 flex-shrink-0"
+                className="w-12 h-12 rounded-xl object-cover border border-gray-700 flex-shrink-0 shadow-sm"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -3086,6 +3026,7 @@ const HomePage: React.FC = () => {
                     {formatStationLocation(activeStation || localActiveStation)}
                   </span>
                 </div>
+
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   <h4 className="text-sm md:text-base font-bold truncate text-white">
                     {localActiveStation.name.trim()}
@@ -3102,16 +3043,22 @@ const HomePage: React.FC = () => {
                     </a>
                   )}
                 </div>
-                {localActiveItunesInfo && (
-                  <p className="text-xs text-gray-300 truncate flex items-center gap-1 mt-0.5">
-                    <Music className="w-3 h-3 text-pink-400 flex-shrink-0" />
-                    <span className="font-semibold text-white">
-                      {localActiveItunesInfo.trackName}
-                    </span>
-                    <span className="text-gray-400">—</span>
-                    <span className="truncate">{localActiveItunesInfo.artistName}</span>
-                  </p>
-                )}
+
+                {(() => {
+                  const localTrack =
+                    deezerTracksMap[
+                      localActiveStation.stationuuid || localActiveStation.name.trim().toLowerCase()
+                    ];
+                  if (!localTrack) return null;
+                  return (
+                    <p className="text-xs text-yellow-300 font-semibold truncate flex items-center gap-1 mt-0.5">
+                      <Music className="w-3 h-3 text-yellow-400 flex-shrink-0" />
+                      <span className="truncate">
+                        {localTrack.artist} - {localTrack.title}
+                      </span>
+                    </p>
+                  );
+                })()}
               </div>
             </div>
 
