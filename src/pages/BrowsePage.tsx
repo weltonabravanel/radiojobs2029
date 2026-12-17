@@ -277,7 +277,7 @@ const PRE_ROLL_ADS: PreRollAd[] = [
     sponsor: 'Rádio Jobs Comercial',
     audioUrl: 'https://radiojobs.com.br/banner50reais.mp3',
     bannerUrl: 'https://radiojobs.com.br/marcajobs.jpeg',
-    durationSeconds: 30,
+    durationSeconds:120,
     skipAfterSeconds: 5,
   },
   {
@@ -285,8 +285,8 @@ const PRE_ROLL_ADS: PreRollAd[] = [
     title: 'Apoie a Rádio Jobs com apenas R$ 10,00!',
     sponsor: 'Rádio Jobs Apoiadores',
     audioUrl: 'https://radiojobs.com.br/jobs2026.mp3',
-    bannerUrl: 'https://radiojobs.com.br/jobs.jpeg',
-    durationSeconds: 30,
+    bannerUrl: 'https://radiojobs.com.br/marcajobs.jpeg',
+    durationSeconds: 120,
     skipAfterSeconds: 5,
   },
   {
@@ -294,8 +294,8 @@ const PRE_ROLL_ADS: PreRollAd[] = [
     title: 'Apoie a Rádio Jobs com apenas R$ 10,00!',
     sponsor: 'Rádio Jobs Apoiadores',
     audioUrl: 'https://radiojobs.com.br/jobssom.mp3',
-    bannerUrl: 'https://radiojobs.com.br/jobs.jpeg',
-    durationSeconds: 30,
+    bannerUrl: 'https://radiojobs.com.br/marcajobs.jpeg',
+    durationSeconds: 120,
     skipAfterSeconds: 5,
   },
 ];
