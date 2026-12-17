@@ -2366,7 +2366,7 @@ const HomePage: React.FC = () => {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="text-xs font-bold uppercase tracking-wider text-green-600">
-                  {activeStation ? 'Tocando agora' : 'Compartilhe a Rádio Jobs'}
+                  {activeStation ? 'Música em alta nas Rádios' : 'Compartilhe a Rádio Jobs'}
                 </p>
 
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-600 border border-red-200">
