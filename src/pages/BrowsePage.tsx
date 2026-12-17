@@ -610,7 +610,7 @@ const BrowsePage: React.FC = () => {
             <h1 className="text-3xl md:text-4xl font-black text-gray-800">Explorar Rádios</h1>
           </div>
           <p className="text-base md:text-lg text-gray-600 leading-relaxed">
-            Busque estações ao vivo diretamente pela API do Radio Browser com fallback automático.
+            Busque estações ao vivo diretamente automáticas pelo Rádio Jobs.
           </p>
         </div>
       </div>
