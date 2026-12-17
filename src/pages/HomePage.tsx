@@ -2525,13 +2525,13 @@ const HomePage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2">
-                Tocando agora nas rádios
+                Músicas que estão em alta nas Rádios
                 <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
                   Ao Vivo
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500">
-                Músicas e capas sincronizadas com a Deezer • Clique no botão Play para ouvir ao vivo
+                Músicas e capas sincronizadas com a Rádio Jobs • Clique no botão Play para ouvir ao vivo
               </p>
             </div>
           </div>
