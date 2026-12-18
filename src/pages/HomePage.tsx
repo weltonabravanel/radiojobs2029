@@ -67,6 +67,7 @@ interface DeezerChartTrack {
   title: string;
   artist: string;
   albumTitle: string;
+  genre?: string;
   coverUrl: string;
   previewUrl?: string;
   deezerLink?: string;
@@ -132,6 +133,33 @@ const MAX_LIVE_LISTENERS = 2879;
 
 // Intervalo de atualização do Top 20 Músicas Rádio Jobs (30 minutos)
 const DEEZER_TOP20_REFRESH_INTERVAL_MS = 1000 * 60 * 30;
+const TOP20_STORAGE_KEY = 'radiojobs_top20_state_v1';
+
+// Estilos variados para compor o Top 20 multi-gênero
+const TOP20_STYLE_QUERIES: { label: string; query: string }[] = [
+  { label: 'Sertanejo', query: 'sertanejo' },
+  { label: 'Pop', query: 'pop hits' },
+  { label: 'Rock', query: 'rock classics' },
+  { label: 'MPB', query: 'mpb brasil' },
+  { label: 'Pagode', query: 'pagode' },
+  { label: 'Samba', query: 'samba raiz' },
+  { label: 'Forró', query: 'forro' },
+  { label: 'Piseiro', query: 'piseiro' },
+  { label: 'Funk', query: 'funk brasil' },
+  { label: 'Eletrônica', query: 'electronic dance' },
+  { label: 'House', query: 'deep house' },
+  { label: 'Gospel', query: 'gospel worship' },
+  { label: 'Reggae', query: 'reggae' },
+  { label: 'Hip Hop', query: 'hip hop rap' },
+  { label: 'R&B', query: 'r&b soul' },
+  { label: 'Jazz', query: 'jazz lounge' },
+  { label: 'Blues', query: 'blues' },
+  { label: 'Clássica', query: 'classical piano' },
+  { label: 'Indie', query: 'indie rock' },
+  { label: 'Country', query: 'country hits' },
+  { label: 'Axé', query: 'axe bahia' },
+  { label: 'Brega', query: 'brega romantico' },
+];
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -157,7 +185,7 @@ const DEEZER_FALLBACK_QUERIES = [
   'gospel',
 ];
 
-const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
+const queryDeezerJsonp = (query: string, limit = 10, index = 0): Promise<any[]> =>
   new Promise((resolve) => {
     const cleanQuery = query.trim();
     if (!cleanQuery) {
@@ -196,7 +224,7 @@ const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
 
     const url = `https://api.deezer.com/search?q=${encodeURIComponent(
       cleanQuery
-    )}&limit=${limit}&output=jsonp&callback=${callbackName}`;
+    )}&index=${Math.max(0, index)}&limit=${limit}&output=jsonp&callback=${callbackName}`;
 
     script.src = url;
     script.async = true;
@@ -210,7 +238,7 @@ const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
   });
 
 // Busca o ranking oficial Top 20 da Deezer (Chart) via JSONP
-const fetchDeezerTop20ChartJsonp = (): Promise<DeezerChartTrack[]> =>
+const fetchDeezerChartSampleJsonp = (): Promise<DeezerChartTrack[]> =>
   new Promise((resolve) => {
     const callbackName = `deezerChartCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const script = document.createElement('script');
@@ -241,6 +269,7 @@ const fetchDeezerTop20ChartJsonp = (): Promise<DeezerChartTrack[]> =>
           title: String(item?.title_short || item?.title || 'Sem título').trim(),
           artist: String(item?.artist?.name || 'Artista desconhecido').trim(),
           albumTitle: String(item?.album?.title || '').trim(),
+          genre: 'Chart',
           coverUrl:
             item?.album?.cover_medium ||
             item?.album?.cover_big ||
@@ -267,6 +296,121 @@ const fetchDeezerTop20ChartJsonp = (): Promise<DeezerChartTrack[]> =>
 
     document.body.appendChild(script);
   });
+
+// Monta um Top 20 variado de vários estilos, girando por janela de 30 min e por clique manual
+const fetchDiverseTop20FromDeezer = async (
+  seed: number,
+  excludeIds: Set<number>
+): Promise<DeezerChartTrack[]> => {
+  const halfHourBucket = Math.floor(Date.now() / DEEZER_TOP20_REFRESH_INTERVAL_MS);
+  const effectiveSeed = halfHourBucket * 97 + seed * 13;
+
+  // Seleciona 12 estilos diferentes por rodada para garantir variedade máxima
+  const rotatedStyles = [...TOP20_STYLE_QUERIES];
+  const shift = effectiveSeed % rotatedStyles.length;
+  const selectedStyles = [
+    ...rotatedStyles.slice(shift),
+    ...rotatedStyles.slice(0, shift),
+  ].slice(0, 12);
+
+  const [chartSample, ...styleResults] = await Promise.all([
+    fetchDeezerChartSampleJsonp(),
+    ...selectedStyles.map((st, idx) => {
+      const offset = ((effectiveSeed + idx * 7) % 6) * 5; // 0, 5, 10, 15, 20, 25
+      return queryDeezerJsonp(st.query, 4, offset);
+    }),
+  ]);
+
+  const collected: DeezerChartTrack[] = [];
+  const seenIds = new Set<number>();
+  const seenKeys = new Set<string>();
+
+  const tryAdd = (item: any, genreLabel: string, allowExcluded: boolean) => {
+    if (collected.length >= 20) return;
+    const id = Number(item?.id || 0);
+    const title = String(item?.title_short || item?.title || '').trim();
+    const artist = String(item?.artist?.name || '').trim();
+    if (!id || !title || !artist) return;
+
+    const dedupeKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+    if (seenIds.has(id) || seenKeys.has(dedupeKey)) return;
+    if (!allowExcluded && excludeIds.has(id)) return;
+
+    seenIds.add(id);
+    seenKeys.add(dedupeKey);
+
+    collected.push({
+      id,
+      rank: collected.length + 1,
+      title,
+      artist,
+      albumTitle: String(item?.album?.title || '').trim(),
+      genre: genreLabel,
+      coverUrl:
+        item?.album?.cover_medium ||
+        item?.album?.cover_big ||
+        item?.album?.cover ||
+        FALLBACK_RADIO_LOGO,
+      previewUrl: item?.preview || undefined,
+      deezerLink: item?.link || undefined,
+    });
+  };
+
+  // Intercala 1-2 faixas de cada estilo selecionado (passada 1: evita repetição recente)
+  const maxPerStyle = 2;
+  for (let round = 0; round < maxPerStyle; round++) {
+    for (let sIdx = 0; sIdx < styleResults.length; sIdx++) {
+      const list = styleResults[sIdx] || [];
+      const pickIdx = (effectiveSeed + round * 3 + sIdx) % Math.max(1, list.length);
+      const item = list[pickIdx] || list[round];
+      if (item) {
+        tryAdd(item, selectedStyles[sIdx].label, false);
+      }
+      if (collected.length >= 20) break;
+    }
+    if (collected.length >= 20) break;
+  }
+
+  // Completa com chart oficial se faltar alguma vaga
+  if (collected.length < 20 && Array.isArray(chartSample)) {
+    const startIdx = effectiveSeed % Math.max(1, chartSample.length);
+    const orderedChart = [
+      ...chartSample.slice(startIdx),
+      ...chartSample.slice(0, startIdx),
+    ];
+    for (const track of orderedChart) {
+      tryAdd(
+        {
+          id: track.id,
+          title: track.title,
+          artist: { name: track.artist },
+          album: { title: track.albumTitle, cover_medium: track.coverUrl },
+          preview: track.previewUrl,
+          link: track.deezerLink,
+        },
+        'Hits',
+        false
+      );
+      if (collected.length >= 20) break;
+    }
+  }
+
+  // Segunda passada permitindo IDs antigos caso o pool total seja menor que 20
+  if (collected.length < 20) {
+    for (let sIdx = 0; sIdx < styleResults.length; sIdx++) {
+      for (const item of styleResults[sIdx] || []) {
+        tryAdd(item, selectedStyles[sIdx].label, true);
+        if (collected.length >= 20) break;
+      }
+      if (collected.length >= 20) break;
+    }
+  }
+
+  return collected.slice(0, 20).map((track, idx) => ({
+    ...track,
+    rank: idx + 1,
+  }));
+};
 
 const buildStationDeezerQuery = (station: ExtendedRadioStation): string => {
   const directTrack =
@@ -820,6 +964,8 @@ const HomePage: React.FC = () => {
   const adAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const adTimerRef = useRef<number | null>(null);
+  const recentTop20IdsRef = useRef<Set<number>>(new Set());
+  const top20SeedRef = useRef<number>(0);
 
   const [localActiveStation, setLocalActiveStation] = useState<ExtendedRadioStation | null>(null);
   const [localIsPlaying, setLocalIsPlaying] = useState(false);
@@ -854,22 +1000,70 @@ const HomePage: React.FC = () => {
     generateRandomLiveListeners()
   );
 
-  // Carrega e atualiza o Top 20 Músicas Rádio Jobs
+  // Carrega e atualiza o Top 20 Músicas Rádio Jobs com estilos variados
   const loadDeezerTop20 = useCallback(async (isManual = false) => {
     if (isManual) {
       setIsRefreshingTop20(true);
-    } else if (deezerTop20.length === 0) {
+      top20SeedRef.current += 1;
+    } else {
       setLoadingTop20(true);
     }
 
     try {
-      const tracks = await fetchDeezerTop20ChartJsonp();
+      let savedSeed = top20SeedRef.current;
+      let savedBucket = Math.floor(Date.now() / DEEZER_TOP20_REFRESH_INTERVAL_MS);
+
+      try {
+        const raw = localStorage.getItem(TOP20_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed?.seed === 'number') {
+            savedSeed = isManual ? parsed.seed + 1 : parsed.seed;
+            top20SeedRef.current = savedSeed;
+          }
+          if (Array.isArray(parsed?.recentIds)) {
+            recentTop20IdsRef.current = new Set<number>(parsed.recentIds.slice(-80));
+          }
+          if (!isManual && Array.isArray(parsed?.tracks) && parsed.tracks.length > 0 && parsed.bucket === savedBucket) {
+            setDeezerTop20(parsed.tracks);
+            if (parsed.updatedAt) setTop20UpdatedAt(parsed.updatedAt);
+            setLoadingTop20(false);
+            return;
+          }
+          savedBucket = Math.floor(Date.now() / DEEZER_TOP20_REFRESH_INTERVAL_MS);
+        }
+      } catch {
+        // Ignora erro de localStorage
+      }
+
+      const tracks = await fetchDiverseTop20FromDeezer(savedSeed, recentTop20IdsRef.current);
       if (tracks && tracks.length > 0) {
         setDeezerTop20(tracks);
-        const now = new Date();
-        setTop20UpdatedAt(
-          now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-        );
+        const nowLabel = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setTop20UpdatedAt(nowLabel);
+
+        const nextRecent = Array.from(
+          new Set([...Array.from(recentTop20IdsRef.current), ...tracks.map((t) => t.id)])
+        ).slice(-80);
+        recentTop20IdsRef.current = new Set(nextRecent);
+
+        try {
+          localStorage.setItem(
+            TOP20_STORAGE_KEY,
+            JSON.stringify({
+              bucket: savedBucket,
+              seed: savedSeed,
+              tracks,
+              recentIds: nextRecent,
+              updatedAt: nowLabel,
+            })
+          );
+        } catch {
+          // Ignora erro de quota
+        }
       }
     } catch (err) {
       console.warn('Erro ao carregar Top 20 Músicas Rádio Jobs:', err);
@@ -877,32 +1071,30 @@ const HomePage: React.FC = () => {
       setLoadingTop20(false);
       setIsRefreshingTop20(false);
     }
-  }, [deezerTop20.length]);
+  }, []);
 
   useEffect(() => {
     loadDeezerTop20(false);
     // Atualiza o ranking automaticamente de 30 em 30 minutos
     const chartInterval = window.setInterval(() => {
+      top20SeedRef.current += 1;
       loadDeezerTop20(false);
     }, DEEZER_TOP20_REFRESH_INTERVAL_MS);
 
     return () => window.clearInterval(chartInterval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadDeezerTop20]);
 
   // Reproduz/pausa prévia de 30s de uma música do Top 20 Rádio Jobs
   const handleToggleDeezerPreview = useCallback(
     (track: DeezerChartTrack) => {
       if (!track.previewUrl || !previewAudioRef.current) return;
 
-      // Se já está tocando esta mesma faixa, pausa
       if (playingPreviewId === track.id) {
         previewAudioRef.current.pause();
         setPlayingPreviewId(null);
         return;
       }
 
-      // Pausa rádio local caso esteja tocando para evitar áudio sobreposto
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
         setLocalIsPlaying(false);
@@ -1080,7 +1272,6 @@ const HomePage: React.FC = () => {
     ? deezerTracksMap[activeStation.stationuuid || activeStation.name.trim().toLowerCase()] || null
     : null;
 
-  // Busca música e capa na Deezer sempre que a estação ativa mudar e atualiza a cada 45s
   useEffect(() => {
     if (!activeStation) return;
 
@@ -1145,7 +1336,6 @@ const HomePage: React.FC = () => {
   const [loadingPlayingNow, setLoadingPlayingNow] = useState(true);
   const [isRefreshingPlayingNow, setIsRefreshingPlayingNow] = useState(false);
 
-  // Pré-carrega músicas e capas da Deezer para as rádios exibidas em "Tocando agora nas rádios"
   useEffect(() => {
     if (!playingNowList || playingNowList.length === 0) return;
     let cancelled = false;
@@ -1186,7 +1376,6 @@ const HomePage: React.FC = () => {
   const [loadingState, setLoadingState] = useState(false);
   const [stateFilterText, setStateFilterText] = useState('');
 
-  // Controla volume/mute no elemento <audio> de rádio, comercial e prévia Deezer
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = localMuted ? 0 : localVolume;
@@ -1199,7 +1388,6 @@ const HomePage: React.FC = () => {
     }
   }, [localVolume, localMuted]);
 
-  // Limpa o timer do comercial ao desmontar o componente
   useEffect(() => {
     return () => {
       if (adTimerRef.current) {
@@ -1208,7 +1396,6 @@ const HomePage: React.FC = () => {
     };
   }, []);
 
-  // Para o áudio local caso o RadioContext assuma uma estação externa
   useEffect(() => {
     if (currentStation && audioRef.current && !isPlayingAd) {
       audioRef.current.pause();
@@ -1217,10 +1404,8 @@ const HomePage: React.FC = () => {
     }
   }, [currentStation, isPlayingAd]);
 
-  // Inicia diretamente a estação (chamado após o comercial terminar ou ser pulado)
   const startStationDirect = useCallback(
     async (station: ExtendedRadioStation) => {
-      // Pausa qualquer prévia Deezer tocando
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         setPlayingPreviewId(null);
@@ -1258,7 +1443,6 @@ const HomePage: React.FC = () => {
     [currentStation, togglePlay, playStation, syncDeezerForStation]
   );
 
-  // Encerra o comercial atual e começa a rádio pendente
   const finishAdAndPlayStation = useCallback(
     (stationToPlay?: ExtendedRadioStation | null) => {
       if (adTimerRef.current) {
@@ -1284,16 +1468,13 @@ const HomePage: React.FC = () => {
     [pendingStation, startStationDirect]
   );
 
-  // Dispara comercial de 30s (pulável após 5s) antes de abrir a rádio
   const startPreRollAdForStation = useCallback(
     (station: ExtendedRadioStation) => {
-      // Pausa qualquer prévia Deezer tocando
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         setPlayingPreviewId(null);
       }
 
-      // Já antecipa a busca da música e capa na Deezer enquanto o anúncio toca
       syncDeezerForStation(station, false);
 
       if (adTimerRef.current) {
@@ -1339,7 +1520,6 @@ const HomePage: React.FC = () => {
     [localMuted, localVolume, finishAdAndPlayStation, syncDeezerForStation]
   );
 
-  // Função centralizada de compartilhamento
   const handleShareStation = useCallback(
     async (
       platform: SocialPlatform,
@@ -1732,7 +1912,6 @@ const HomePage: React.FC = () => {
     }
   };
 
-  // Aciona comercial de 30s (pulável após 5s) ao abrir uma nova rádio
   const handlePlayNowClick = async (station: ExtendedRadioStation, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
 
@@ -2838,8 +3017,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO: TOP 20 MÚSICAS RÁDIO JOBS (ATUALIZAÇÃO A CADA 30 MIN)     */}
-      {/* CORES PADRÕES DAS CAIXINHAS DOS PLAYERS DE RÁDIOS                     */}
+      {/* TOP 20 MÚSICAS RÁDIO JOBS (MULTI-ESTILO A CADA 30 MIN + REFRESH)     */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 md:mb-6">
@@ -2855,11 +3033,11 @@ const HomePage: React.FC = () => {
               <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2 flex-wrap">
                 Top 20 Músicas Rádio Jobs
                 <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
-                  Ranking ao Vivo
+                  Todos os Estilos
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500 mt-0.5">
-                Atualizado automaticamente a cada 30 minutos com o ranking oficial da Rádio Jobs
+                Rotação automática a cada 30 minutos com vários estilos • Atualize quando quiser
                 {top20UpdatedAt ? ` • Última atualização: ${top20UpdatedAt}` : ''}
               </p>
             </div>
@@ -2868,9 +3046,9 @@ const HomePage: React.FC = () => {
           <button
             type="button"
             onClick={() => loadDeezerTop20(true)}
-            disabled={isRefreshingTop20}
+            disabled={isRefreshingTop20 || loadingTop20}
             className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs font-bold bg-white hover:bg-green-50 text-green-700 border border-gray-200 hover:border-green-400 shadow-sm transition active:scale-95 disabled:opacity-60 self-start sm:self-auto"
-            title="Atualizar o ranking Top 20 agora"
+            title="Buscar novas músicas de vários estilos na API"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTop20 ? 'animate-spin' : ''}`} />
             <span>{isRefreshingTop20 ? 'Atualizando...' : 'Atualizar Ranking'}</span>
@@ -2907,7 +3085,11 @@ const HomePage: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+          <div
+            className={`grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 transition-opacity duration-300 ${
+              isRefreshingTop20 ? 'opacity-50' : 'opacity-100'
+            }`}
+          >
             {deezerTop20.map((track) => {
               const isPreviewPlaying = playingPreviewId === track.id;
               const badgeColor =
@@ -2931,14 +3113,12 @@ const HomePage: React.FC = () => {
                       : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
                   }`}
                 >
-                  {/* Posição no Ranking (1 a 20) */}
                   <span
                     className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-xs sm:text-sm font-black flex-shrink-0 shadow-xs ${badgeColor}`}
                   >
                     {track.rank}
                   </span>
 
-                  {/* Capa do Álbum com overlay de Play */}
                   <div className="relative w-12 h-12 sm:w-16 sm:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
                     <img
                       src={track.coverUrl}
@@ -2965,8 +3145,14 @@ const HomePage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Informações da Música */}
                   <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      {track.genre && (
+                        <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-green-50 text-green-700 border border-green-200/80 truncate">
+                          {track.genre}
+                        </span>
+                      )}
+                    </div>
                     <h3
                       title={track.title}
                       className={`text-xs sm:text-sm font-bold truncate transition-colors ${
@@ -2999,19 +3185,19 @@ const HomePage: React.FC = () => {
                           {isPreviewPlaying ? 'Pausar prévia' : 'Ouvir 30s'}
                         </button>
                       )}
-                      {track.deezerLink && (
-                        <a
-                          href={track.deezerLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline transition"
-                          title="Abrir na Deezer"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          Deezer
-                        </a>
-                      )}
+                      <a
+                        href={`https://music.youtube.com/search?q=${encodeURIComponent(
+                          `${track.artist} ${track.title}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline transition"
+                        title="Abrir no YouTube Music"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        YouTube Music
+                      </a>
                     </div>
                   </div>
                 </div>
@@ -3248,9 +3434,7 @@ const HomePage: React.FC = () => {
         </section>
       )}
 
-      {/* ===================================================================== */}
-      {/* BARRA DO COMERCIAL PRÉ-ROLL (30s, PULAR APÓS 5s)                      */}
-      {/* ===================================================================== */}
+      {/* BARRA DO COMERCIAL PRÉ-ROLL */}
       {isPlayingAd && currentAd && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-950/98 backdrop-blur-md text-white border-t-2 border-yellow-400 shadow-2xl">
           <div className="w-full h-1 bg-gray-800">
@@ -3286,7 +3470,6 @@ const HomePage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
-              {/* Controle de Volume */}
               <div className="hidden sm:flex items-center gap-2">
                 <button
                   type="button"
@@ -3310,7 +3493,6 @@ const HomePage: React.FC = () => {
                 />
               </div>
 
-              {/* Botão Pular Anúncio (liberado após 5 segundos) */}
               <button
                 type="button"
                 disabled={!canSkipAd}
@@ -3331,7 +3513,6 @@ const HomePage: React.FC = () => {
                 )}
               </button>
 
-              {/* Fechar comercial e cancelar */}
               <button
                 type="button"
                 onClick={() => {
@@ -3351,9 +3532,7 @@ const HomePage: React.FC = () => {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MINI PLAYER FIXO DA RÁDIO (COM MÚSICA E CAPA DEEZER)                  */}
-      {/* ===================================================================== */}
+      {/* MINI PLAYER FIXO DA RÁDIO */}
       {!isPlayingAd && localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
           <div className="max-w-[1515px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
