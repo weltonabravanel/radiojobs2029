@@ -60,7 +60,7 @@ interface DeezerNowPlaying {
   fetchedAt: number;
 }
 
-// Tipagem para o ranking Top 8 da Deezer
+// Tipagem para o ranking Top 16 da Deezer
 interface DeezerChartTrack {
   id: number;
   rank: number;
@@ -129,6 +129,9 @@ const SECTION_DISPLAY_COUNT = 12;
 // Limites de ouvintes fictícios ao vivo
 const MIN_LIVE_LISTENERS = 10;
 const MAX_LIVE_LISTENERS = 2879;
+
+// Intervalo de atualização do Top 16 Deezer (30 minutos)
+const DEEZER_TOP16_REFRESH_INTERVAL_MS = 1000 * 60 * 30;
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -206,8 +209,8 @@ const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
     document.body.appendChild(script);
   });
 
-// Busca o ranking oficial Top 8 da Deezer (Chart) via JSONP
-const fetchDeezerTop8ChartJsonp = (): Promise<DeezerChartTrack[]> =>
+// Busca o ranking oficial Top 16 da Deezer (Chart) via JSONP
+const fetchDeezerTop16ChartJsonp = (): Promise<DeezerChartTrack[]> =>
   new Promise((resolve) => {
     const callbackName = `deezerChartCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const script = document.createElement('script');
@@ -232,7 +235,7 @@ const fetchDeezerTop8ChartJsonp = (): Promise<DeezerChartTrack[]> =>
       window.clearTimeout(timeoutId);
       cleanup();
       if (payload && Array.isArray(payload.data)) {
-        const mapped: DeezerChartTrack[] = payload.data.slice(0, 8).map((item: any, idx: number) => ({
+        const mapped: DeezerChartTrack[] = payload.data.slice(0, 16).map((item: any, idx: number) => ({
           id: Number(item?.id || idx + 1),
           rank: idx + 1,
           title: String(item?.title_short || item?.title || 'Sem título').trim(),
@@ -252,7 +255,7 @@ const fetchDeezerTop8ChartJsonp = (): Promise<DeezerChartTrack[]> =>
       }
     };
 
-    const url = `https://api.deezer.com/chart/0/tracks?limit=8&output=jsonp&callback=${callbackName}`;
+    const url = `https://api.deezer.com/chart/0/tracks?limit=16&output=jsonp&callback=${callbackName}`;
 
     script.src = url;
     script.async = true;
@@ -829,11 +832,11 @@ const HomePage: React.FC = () => {
   const [deezerTracksMap, setDeezerTracksMap] = useState<Record<string, DeezerNowPlaying>>({});
   const [loadingDeezerTrack, setLoadingDeezerTrack] = useState(false);
 
-  // Estados do Ranking TOP 8 DEEZER
-  const [deezerTop8, setDeezerTop8] = useState<DeezerChartTrack[]>([]);
-  const [loadingTop8, setLoadingTop8] = useState(true);
-  const [isRefreshingTop8, setIsRefreshingTop8] = useState(false);
-  const [top8UpdatedAt, setTop8UpdatedAt] = useState<string>('');
+  // Estados do Ranking TOP 16 DEEZER
+  const [deezerTop16, setDeezerTop16] = useState<DeezerChartTrack[]>([]);
+  const [loadingTop16, setLoadingTop16] = useState(true);
+  const [isRefreshingTop16, setIsRefreshingTop16] = useState(false);
+  const [top16UpdatedAt, setTop16UpdatedAt] = useState<string>('');
   const [playingPreviewId, setPlayingPreviewId] = useState<number | null>(null);
 
   // ============================================================================
@@ -851,43 +854,43 @@ const HomePage: React.FC = () => {
     generateRandomLiveListeners()
   );
 
-  // Carrega e atualiza o Top 8 da Deezer
-  const loadDeezerTop8 = useCallback(async (isManual = false) => {
+  // Carrega e atualiza o Top 16 da Deezer
+  const loadDeezerTop16 = useCallback(async (isManual = false) => {
     if (isManual) {
-      setIsRefreshingTop8(true);
-    } else if (deezerTop8.length === 0) {
-      setLoadingTop8(true);
+      setIsRefreshingTop16(true);
+    } else if (deezerTop16.length === 0) {
+      setLoadingTop16(true);
     }
 
     try {
-      const tracks = await fetchDeezerTop8ChartJsonp();
+      const tracks = await fetchDeezerTop16ChartJsonp();
       if (tracks && tracks.length > 0) {
-        setDeezerTop8(tracks);
+        setDeezerTop16(tracks);
         const now = new Date();
-        setTop8UpdatedAt(
+        setTop16UpdatedAt(
           now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
         );
       }
     } catch (err) {
-      console.warn('Erro ao carregar Top 8 Deezer:', err);
+      console.warn('Erro ao carregar Top 16 Deezer:', err);
     } finally {
-      setLoadingTop8(false);
-      setIsRefreshingTop8(false);
+      setLoadingTop16(false);
+      setIsRefreshingTop16(false);
     }
-  }, [deezerTop8.length]);
+  }, [deezerTop16.length]);
 
   useEffect(() => {
-    loadDeezerTop8(false);
-    // Verifica alterações no ranking automaticamente a cada 60 segundos
+    loadDeezerTop16(false);
+    // Atualiza o ranking automaticamente de 30 em 30 minutos
     const chartInterval = window.setInterval(() => {
-      loadDeezerTop8(false);
-    }, 60000);
+      loadDeezerTop16(false);
+    }, DEEZER_TOP16_REFRESH_INTERVAL_MS);
 
     return () => window.clearInterval(chartInterval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reproduz/pausa prévia de 30s de uma música do Top 8 Deezer
+  // Reproduz/pausa prévia de 30s de uma música do Top 16 Deezer
   const handleToggleDeezerPreview = useCallback(
     (track: DeezerChartTrack) => {
       if (!track.previewUrl || !previewAudioRef.current) return;
@@ -2311,7 +2314,7 @@ const HomePage: React.FC = () => {
       {/* Elemento de áudio dedicado para comerciais pré-roll (30s) */}
       <audio id="home-ad-audio" ref={adAudioRef} preload="none" />
 
-      {/* Elemento de áudio dedicado para prévias de 30s do Top 8 Deezer */}
+      {/* Elemento de áudio dedicado para prévias de 30s do Top 16 Deezer */}
       <audio
         id="deezer-preview-audio"
         ref={previewAudioRef}
@@ -2835,173 +2838,187 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO: TOP 8 MAIS BUSCADAS NA DEEZER (RANKING EM TEMPO REAL)     */}
+      {/* NOVA SEÇÃO: TOP 16 MAIS BUSCADAS NA DEEZER (RANKING A CADA 30 MIN)    */}
+      {/* CORES PADRÕES DAS CAIXINHAS DOS PLAYERS DE RÁDIOS                     */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
-        <div className="bg-gradient-to-br from-purple-950 via-slate-900 to-gray-950 rounded-3xl p-5 md:p-8 shadow-xl border border-purple-500/30 text-white">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center flex-shrink-0">
-                <Trophy className="w-6 h-6 text-yellow-400" />
-              </div>
-              <div>
-                <h2 className="text-xl md:text-3xl font-extrabold flex items-center gap-2 flex-wrap">
-                  Top 8 Mais Buscadas no Rádio Jobs
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-purple-500/20 text-purple-200 border border-purple-400/40">
-                    <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-                    Ranking ao Vivo
-                  </span>
-                </h2>
-                <p className="text-xs md:text-sm text-purple-200/80 mt-0.5">
-                  Atualizado automaticamente quando há alterações no ranking oficial da Rádio Jobs
-                  {top8UpdatedAt ? ` • Última verificação: ${top8UpdatedAt}` : ''}
-                </p>
-              </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 md:mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-green-100 text-green-600 flex-shrink-0">
+              <Trophy className="w-5 h-5 md:w-6 md:h-6 text-yellow-600" />
+              <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-green-600"></span>
+              </span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => loadDeezerTop8(true)}
-              disabled={isRefreshingTop8}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition active:scale-95 disabled:opacity-60 self-start sm:self-auto"
-              title="Verificar alterações no ranking da Deezer agora"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTop8 ? 'animate-spin' : ''}`} />
-              <span>{isRefreshingTop8 ? 'Atualizando...' : 'Atualizar Ranking'}</span>
-            </button>
+            <div>
+              <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2 flex-wrap">
+                Top 16 Mais Buscadas no Rádio Jobs
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
+                  Ranking ao Vivo
+                </span>
+              </h2>
+              <p className="text-xs md:text-sm text-gray-500 mt-0.5">
+                Atualizado automaticamente a cada 30 minutos com o ranking oficial da Rádio Jobs
+                {top16UpdatedAt ? ` • Última atualização: ${top16UpdatedAt}` : ''}
+              </p>
+            </div>
           </div>
 
-          {loadingTop8 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="h-24 rounded-2xl bg-white/10 animate-pulse border border-white/5"
-                />
-              ))}
-            </div>
-          ) : deezerTop8.length === 0 ? (
-            <div className="text-center py-8 bg-white/5 rounded-2xl border border-white/10">
-              <p className="text-sm text-purple-200">
-                Não foi possível carregar o ranking da Deezer no momento.
-              </p>
-              <button
-                type="button"
-                onClick={() => loadDeezerTop8(true)}
-                className="mt-3 px-4 py-1.5 rounded-full text-xs font-bold bg-purple-600 hover:bg-purple-500 transition"
+          <button
+            type="button"
+            onClick={() => loadDeezerTop16(true)}
+            disabled={isRefreshingTop16}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs font-bold bg-white hover:bg-green-50 text-green-700 border border-gray-200 hover:border-green-400 shadow-sm transition active:scale-95 disabled:opacity-60 self-start sm:self-auto"
+            title="Atualizar o ranking Top 16 agora"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTop16 ? 'animate-spin' : ''}`} />
+            <span>{isRefreshingTop16 ? 'Atualizando...' : 'Atualizar Ranking'}</span>
+          </button>
+        </div>
+
+        {loadingTop16 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+            {Array.from({ length: 16 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl p-2.5 sm:p-3.5 border border-gray-100 shadow-sm flex items-center gap-3 animate-pulse"
               >
-                Tentar novamente
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {deezerTop8.map((track) => {
-                const isPreviewPlaying = playingPreviewId === track.id;
-                const badgeColor =
-                  track.rank === 1
-                    ? 'bg-yellow-400 text-gray-950'
-                    : track.rank === 2
-                    ? 'bg-gray-200 text-gray-900'
-                    : track.rank === 3
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-purple-600/80 text-white';
+                <div className="w-7 h-7 rounded-lg bg-gray-200 flex-shrink-0" />
+                <div className="w-14 h-14 rounded-xl bg-gray-200 flex-shrink-0" />
+                <div className="w-full flex-1 space-y-2">
+                  <div className="h-3.5 bg-gray-200 rounded w-3/4" />
+                  <div className="h-3 bg-gray-200 rounded w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : deezerTop16.length === 0 ? (
+          <div className="bg-white rounded-2xl p-8 border border-gray-100 text-center shadow-sm">
+            <p className="text-sm text-gray-500">
+              Não foi possível carregar o ranking da Deezer no momento.
+            </p>
+            <button
+              type="button"
+              onClick={() => loadDeezerTop16(true)}
+              className="mt-3 px-4 py-1.5 rounded-full text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+            {deezerTop16.map((track) => {
+              const isPreviewPlaying = playingPreviewId === track.id;
+              const badgeColor =
+                track.rank === 1
+                  ? 'bg-yellow-400 text-gray-950'
+                  : track.rank === 2
+                  ? 'bg-gray-200 text-gray-900'
+                  : track.rank === 3
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-green-100 text-green-700 border border-green-200';
 
-                return (
-                  <div
-                    key={track.id}
-                    className={`group relative flex items-center gap-3 p-3 rounded-2xl border transition-all duration-200 ${
-                      isPreviewPlaying
-                        ? 'bg-purple-600/30 border-yellow-400 ring-1 ring-yellow-400/60 shadow-lg'
-                        : 'bg-white/5 hover:bg-white/10 border-white/10 hover:border-purple-400/60'
-                    }`}
+              return (
+                <div
+                  key={track.id}
+                  onClick={() => handleToggleDeezerPreview(track)}
+                  className={`group relative rounded-2xl p-2.5 sm:p-3.5 border transition-all duration-300 flex items-center gap-2.5 sm:gap-3 ${
+                    track.previewUrl ? 'cursor-pointer' : ''
+                  } ${
+                    isPreviewPlaying
+                      ? 'bg-green-50/70 border-green-500 ring-2 ring-green-400/50 shadow-md'
+                      : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
+                  }`}
+                >
+                  {/* Posição no Ranking (1 a 16) */}
+                  <span
+                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-xs sm:text-sm font-black flex-shrink-0 shadow-xs ${badgeColor}`}
                   >
-                    {/* Posição no Ranking (1 a 8) */}
-                    <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-black flex-shrink-0 shadow-sm ${badgeColor}`}
-                    >
-                      {track.rank}
-                    </span>
+                    {track.rank}
+                  </span>
 
-                    {/* Capa do Álbum com botão Play da prévia */}
-                    <div
-                      onClick={() => handleToggleDeezerPreview(track)}
-                      className={`relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-white/15 ${
-                        track.previewUrl ? 'cursor-pointer' : ''
-                      }`}
-                    >
-                      <img
-                        src={track.coverUrl}
-                        alt={`${track.artist} - ${track.title}`}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                      />
-                      {track.previewUrl && (
-                        <div
-                          className={`absolute inset-0 flex items-center justify-center transition-opacity ${
-                            isPreviewPlaying
-                              ? 'bg-black/55 opacity-100'
-                              : 'bg-black/45 opacity-0 group-hover:opacity-100'
-                          }`}
-                        >
-                          {isPreviewPlaying ? (
-                            <Pause className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-                          ) : (
-                            <Play className="w-5 h-5 text-white fill-white ml-0.5" />
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Informações da Música */}
-                    <div className="flex-1 min-w-0">
-                      <h3
-                        title={track.title}
-                        className="text-sm font-bold text-white truncate group-hover:text-yellow-300 transition-colors"
+                  {/* Capa do Álbum com overlay de Play */}
+                  <div className="relative w-12 h-12 sm:w-16 sm:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-gray-100 shadow-sm bg-gray-50">
+                    <img
+                      src={track.coverUrl}
+                      alt={`${track.artist} - ${track.title}`}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = FALLBACK_RADIO_LOGO;
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                    />
+                    {track.previewUrl && (
+                      <div
+                        className={`absolute inset-0 transition-opacity flex items-center justify-center ${
+                          isPreviewPlaying
+                            ? 'bg-green-900/55 opacity-100'
+                            : 'bg-black/45 opacity-0 group-hover:opacity-100'
+                        }`}
                       >
-                        {track.title}
-                      </h3>
-                      <p
-                        title={track.artist}
-                        className="text-xs text-purple-200 truncate"
-                      >
-                        {track.artist}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1">
-                        {track.previewUrl && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleDeezerPreview(track)}
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition ${
-                              isPreviewPlaying
-                                ? 'bg-yellow-400 text-gray-950'
-                                : 'bg-white/10 text-purple-100 hover:bg-purple-500 hover:text-white'
-                            }`}
-                          >
-                            {isPreviewPlaying ? 'Pausar prévia' : 'Ouvir 30s'}
-                          </button>
-                        )}
-                        {track.deezerLink && (
-                          <a
-                            href={track.deezerLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-purple-300 hover:text-white transition"
-                            title="Abrir na Deezer"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            Deezer
-                          </a>
+                        {isPreviewPlaying ? (
+                          <Pause className="w-5 h-5 text-white fill-white" />
+                        ) : (
+                          <Play className="w-5 h-5 text-white fill-white ml-0.5" />
                         )}
                       </div>
+                    )}
+                  </div>
+
+                  {/* Informações da Música */}
+                  <div className="flex-1 min-w-0">
+                    <h3
+                      title={track.title}
+                      className={`text-xs sm:text-sm font-bold truncate transition-colors ${
+                        isPreviewPlaying ? 'text-green-800' : 'text-gray-900 group-hover:text-green-700'
+                      }`}
+                    >
+                      {track.title}
+                    </h3>
+                    <p
+                      title={track.artist}
+                      className="text-[11px] sm:text-xs text-gray-600 font-medium truncate flex items-center gap-1 mt-0.5"
+                    >
+                      <Music className="w-3 h-3 text-yellow-500 flex-shrink-0" />
+                      <span className="truncate">{track.artist}</span>
+                    </p>
+                    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      {track.previewUrl && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleDeezerPreview(track);
+                          }}
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition ${
+                            isPreviewPlaying
+                              ? 'bg-green-600 text-white'
+                              : 'bg-green-100 text-green-700 hover:bg-green-600 hover:text-white'
+                          }`}
+                        >
+                          {isPreviewPlaying ? 'Pausar prévia' : 'Ouvir 30s'}
+                        </button>
+                      )}
+                      {track.deezerLink && (
+                        <a
+                          href={track.deezerLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline transition"
+                          title="Abrir na Deezer"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Deezer
+                        </a>
+                      )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* SEÇÃO 3: RÁDIOS POR ESTADO */}
