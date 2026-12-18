@@ -247,7 +247,7 @@ const fetchDeezerTop20ChartJsonp = (): Promise<DeezerChartTrack[]> =>
             item?.album?.cover ||
             FALLBACK_RADIO_LOGO,
           previewUrl: item?.preview || undefined,
-          deezerLink: item?.link || 'https://www.deezer.com/',
+          
         }));
         resolve(mapped);
       } else {
