@@ -60,7 +60,7 @@ interface DeezerNowPlaying {
   fetchedAt: number;
 }
 
-// Tipagem para o ranking Top 16 da Deezer
+// Tipagem para o ranking Top 20 da Deezer
 interface DeezerChartTrack {
   id: number;
   rank: number;
@@ -130,8 +130,8 @@ const SECTION_DISPLAY_COUNT = 12;
 const MIN_LIVE_LISTENERS = 10;
 const MAX_LIVE_LISTENERS = 2879;
 
-// Intervalo de atualização do Top 16 Deezer (30 minutos)
-const DEEZER_TOP16_REFRESH_INTERVAL_MS = 1000 * 60 * 30;
+// Intervalo de atualização do Top 20 Músicas Rádio Jobs (30 minutos)
+const DEEZER_TOP20_REFRESH_INTERVAL_MS = 1000 * 60 * 30;
 
 // Servidores Radio Browser com fallback automático
 const RADIO_BROWSER_MIRRORS = [
@@ -209,8 +209,8 @@ const queryDeezerJsonp = (query: string, limit = 10): Promise<any[]> =>
     document.body.appendChild(script);
   });
 
-// Busca o ranking oficial Top 16 da Deezer (Chart) via JSONP
-const fetchDeezerTop16ChartJsonp = (): Promise<DeezerChartTrack[]> =>
+// Busca o ranking oficial Top 20 da Deezer (Chart) via JSONP
+const fetchDeezerTop20ChartJsonp = (): Promise<DeezerChartTrack[]> =>
   new Promise((resolve) => {
     const callbackName = `deezerChartCb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const script = document.createElement('script');
@@ -235,7 +235,7 @@ const fetchDeezerTop16ChartJsonp = (): Promise<DeezerChartTrack[]> =>
       window.clearTimeout(timeoutId);
       cleanup();
       if (payload && Array.isArray(payload.data)) {
-        const mapped: DeezerChartTrack[] = payload.data.slice(0, 16).map((item: any, idx: number) => ({
+        const mapped: DeezerChartTrack[] = payload.data.slice(0, 20).map((item: any, idx: number) => ({
           id: Number(item?.id || idx + 1),
           rank: idx + 1,
           title: String(item?.title_short || item?.title || 'Sem título').trim(),
@@ -255,7 +255,7 @@ const fetchDeezerTop16ChartJsonp = (): Promise<DeezerChartTrack[]> =>
       }
     };
 
-    const url = `https://api.deezer.com/chart/0/tracks?limit=16&output=jsonp&callback=${callbackName}`;
+    const url = `https://api.deezer.com/chart/0/tracks?limit=20&output=jsonp&callback=${callbackName}`;
 
     script.src = url;
     script.async = true;
@@ -832,11 +832,11 @@ const HomePage: React.FC = () => {
   const [deezerTracksMap, setDeezerTracksMap] = useState<Record<string, DeezerNowPlaying>>({});
   const [loadingDeezerTrack, setLoadingDeezerTrack] = useState(false);
 
-  // Estados do Ranking TOP 16 DEEZER
-  const [deezerTop16, setDeezerTop16] = useState<DeezerChartTrack[]>([]);
-  const [loadingTop16, setLoadingTop16] = useState(true);
-  const [isRefreshingTop16, setIsRefreshingTop16] = useState(false);
-  const [top16UpdatedAt, setTop16UpdatedAt] = useState<string>('');
+  // Estados do Ranking TOP 20 MÚSICAS RÁDIO JOBS
+  const [deezerTop20, setDeezerTop20] = useState<DeezerChartTrack[]>([]);
+  const [loadingTop20, setLoadingTop20] = useState(true);
+  const [isRefreshingTop20, setIsRefreshingTop20] = useState(false);
+  const [top20UpdatedAt, setTop20UpdatedAt] = useState<string>('');
   const [playingPreviewId, setPlayingPreviewId] = useState<number | null>(null);
 
   // ============================================================================
@@ -854,43 +854,43 @@ const HomePage: React.FC = () => {
     generateRandomLiveListeners()
   );
 
-  // Carrega e atualiza o Top 16 da Deezer
-  const loadDeezerTop16 = useCallback(async (isManual = false) => {
+  // Carrega e atualiza o Top 20 Músicas Rádio Jobs
+  const loadDeezerTop20 = useCallback(async (isManual = false) => {
     if (isManual) {
-      setIsRefreshingTop16(true);
-    } else if (deezerTop16.length === 0) {
-      setLoadingTop16(true);
+      setIsRefreshingTop20(true);
+    } else if (deezerTop20.length === 0) {
+      setLoadingTop20(true);
     }
 
     try {
-      const tracks = await fetchDeezerTop16ChartJsonp();
+      const tracks = await fetchDeezerTop20ChartJsonp();
       if (tracks && tracks.length > 0) {
-        setDeezerTop16(tracks);
+        setDeezerTop20(tracks);
         const now = new Date();
-        setTop16UpdatedAt(
+        setTop20UpdatedAt(
           now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
         );
       }
     } catch (err) {
-      console.warn('Erro ao carregar Top 16 Deezer:', err);
+      console.warn('Erro ao carregar Top 20 Músicas Rádio Jobs:', err);
     } finally {
-      setLoadingTop16(false);
-      setIsRefreshingTop16(false);
+      setLoadingTop20(false);
+      setIsRefreshingTop20(false);
     }
-  }, [deezerTop16.length]);
+  }, [deezerTop20.length]);
 
   useEffect(() => {
-    loadDeezerTop16(false);
+    loadDeezerTop20(false);
     // Atualiza o ranking automaticamente de 30 em 30 minutos
     const chartInterval = window.setInterval(() => {
-      loadDeezerTop16(false);
-    }, DEEZER_TOP16_REFRESH_INTERVAL_MS);
+      loadDeezerTop20(false);
+    }, DEEZER_TOP20_REFRESH_INTERVAL_MS);
 
     return () => window.clearInterval(chartInterval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reproduz/pausa prévia de 30s de uma música do Top 16 Deezer
+  // Reproduz/pausa prévia de 30s de uma música do Top 20 Rádio Jobs
   const handleToggleDeezerPreview = useCallback(
     (track: DeezerChartTrack) => {
       if (!track.previewUrl || !previewAudioRef.current) return;
@@ -2314,7 +2314,7 @@ const HomePage: React.FC = () => {
       {/* Elemento de áudio dedicado para comerciais pré-roll (30s) */}
       <audio id="home-ad-audio" ref={adAudioRef} preload="none" />
 
-      {/* Elemento de áudio dedicado para prévias de 30s do Top 16 Deezer */}
+      {/* Elemento de áudio dedicado para prévias de 30s do Top 20 Rádio Jobs */}
       <audio
         id="deezer-preview-audio"
         ref={previewAudioRef}
@@ -2838,7 +2838,7 @@ const HomePage: React.FC = () => {
       </section>
 
       {/* ===================================================================== */}
-      {/* NOVA SEÇÃO: TOP 16 MAIS BUSCADAS NA DEEZER (RANKING A CADA 30 MIN)    */}
+      {/* NOVA SEÇÃO: TOP 20 MÚSICAS RÁDIO JOBS (ATUALIZAÇÃO A CADA 30 MIN)     */}
       {/* CORES PADRÕES DAS CAIXINHAS DOS PLAYERS DE RÁDIOS                     */}
       {/* ===================================================================== */}
       <section className="w-full max-w-[1515px] mx-auto px-4 mb-12">
@@ -2853,33 +2853,33 @@ const HomePage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-xl md:text-3xl font-bold text-gray-900 flex items-center gap-2 flex-wrap">
-                Top 16 Mais Buscadas no Rádio Jobs
+                Top 20 Músicas Rádio Jobs
                 <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">
                   Ranking ao Vivo
                 </span>
               </h2>
               <p className="text-xs md:text-sm text-gray-500 mt-0.5">
                 Atualizado automaticamente a cada 30 minutos com o ranking oficial da Rádio Jobs
-                {top16UpdatedAt ? ` • Última atualização: ${top16UpdatedAt}` : ''}
+                {top20UpdatedAt ? ` • Última atualização: ${top20UpdatedAt}` : ''}
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => loadDeezerTop16(true)}
-            disabled={isRefreshingTop16}
+            onClick={() => loadDeezerTop20(true)}
+            disabled={isRefreshingTop20}
             className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs font-bold bg-white hover:bg-green-50 text-green-700 border border-gray-200 hover:border-green-400 shadow-sm transition active:scale-95 disabled:opacity-60 self-start sm:self-auto"
-            title="Atualizar o ranking Top 16 agora"
+            title="Atualizar o ranking Top 20 agora"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTop16 ? 'animate-spin' : ''}`} />
-            <span>{isRefreshingTop16 ? 'Atualizando...' : 'Atualizar Ranking'}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTop20 ? 'animate-spin' : ''}`} />
+            <span>{isRefreshingTop20 ? 'Atualizando...' : 'Atualizar Ranking'}</span>
           </button>
         </div>
 
-        {loadingTop16 ? (
+        {loadingTop20 ? (
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-            {Array.from({ length: 16 }).map((_, idx) => (
+            {Array.from({ length: 20 }).map((_, idx) => (
               <div
                 key={idx}
                 className="bg-white rounded-2xl p-2.5 sm:p-3.5 border border-gray-100 shadow-sm flex items-center gap-3 animate-pulse"
@@ -2893,14 +2893,14 @@ const HomePage: React.FC = () => {
               </div>
             ))}
           </div>
-        ) : deezerTop16.length === 0 ? (
+        ) : deezerTop20.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 border border-gray-100 text-center shadow-sm">
             <p className="text-sm text-gray-500">
               Não foi possível carregar o ranking da Deezer no momento.
             </p>
             <button
               type="button"
-              onClick={() => loadDeezerTop16(true)}
+              onClick={() => loadDeezerTop20(true)}
               className="mt-3 px-4 py-1.5 rounded-full text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition"
             >
               Tentar novamente
@@ -2908,7 +2908,7 @@ const HomePage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-            {deezerTop16.map((track) => {
+            {deezerTop20.map((track) => {
               const isPreviewPlaying = playingPreviewId === track.id;
               const badgeColor =
                 track.rank === 1
@@ -2931,7 +2931,7 @@ const HomePage: React.FC = () => {
                       : 'bg-white border-gray-100 shadow-sm hover:shadow-lg hover:border-green-400'
                   }`}
                 >
-                  {/* Posição no Ranking (1 a 16) */}
+                  {/* Posição no Ranking (1 a 20) */}
                   <span
                     className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-xs sm:text-sm font-black flex-shrink-0 shadow-xs ${badgeColor}`}
                   >
