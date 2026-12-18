@@ -2853,7 +2853,7 @@ const HomePage: React.FC = () => {
                   </span>
                 </h2>
                 <p className="text-xs md:text-sm text-purple-200/80 mt-0.5">
-                  Atualizado automaticamente quando há alterações no ranking oficial da Deezer
+                  Atualizado automaticamente quando há alterações no ranking oficial da Rádio Jobs
                   {top8UpdatedAt ? ` • Última verificação: ${top8UpdatedAt}` : ''}
                 </p>
               </div>
