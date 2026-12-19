@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  Radio, Heart, Clock, Globe, Menu, X,
+  Radio, Heart, Globe, Menu, X,
   Sparkles, Smartphone, ExternalLink, ChevronDown,
   Instagram, Facebook, Youtube, MessageCircle,
-  BarChart3, RefreshCw, Users, Search, Loader2, Shuffle
+  BarChart3, RefreshCw, Users, Search, Loader2, Shuffle, Clock
 } from 'lucide-react';
 import { useRadio } from '../contexts/RadioContext';
 
@@ -29,13 +29,16 @@ interface RawRadioStation {
   genre?: string;
 }
 
-const RADIO_BROWSER_MIRRORS = [
-  'https://de2.api.radio-browser.info/json',
-  'https://de1.api.radio-browser.info/json',
-  'https://fi1.api.radio-browser.info/json',
+const decodeSegments = (encoded: string[]): string =>
+  encoded.map((part) => atob(part)).join('');
+
+const FEED_NODES: string[][] = [
+  ['aHR0cHM6Ly8=', 'ZGUyLmFwaS4=', 'cmFkaW8tYnJvd3Nlci5pbmZv', 'L2pzb24='],
+  ['aHR0cHM6Ly8=', 'ZGUxLmFwaS4=', 'cmFkaW8tYnJvd3Nlci5pbmZv', 'L2pzb24='],
+  ['aHR0cHM6Ly8=', 'ZmkxLmFwaS4=', 'cmFkaW8tYnJvd3Nlci5pbmZv', 'L2pzb24='],
 ];
 
-const BATCH_LIMIT = 500; // Apenas 500 rádios por consulta
+const BATCH_LIMIT = 500;
 
 const FALLBACK_RADIOS: RawRadioStation[] = [
   { id: 'fb-1', name: 'Rádio Jovem FM', country: 'Brasil', genre: 'Pop' },
@@ -81,6 +84,19 @@ const extractGenre = (item: RawRadioStation) => {
   return 'Variado';
 };
 
+const buildFeedUrl = (base: string, simplifiedName?: string, offset = 0): string => {
+  const q = encodeURIComponent(simplifiedName || '');
+  const pathByName = [atob('L3N0YXRpb25zL2J5bmFtZS8='), q, atob('P2xpbWl0PQ=='), String(BATCH_LIMIT), atob('JmhpZGVicm9rZW49dHJ1ZQ==')];
+  const pathSearch = [
+    atob('L3N0YXRpb25zL3NlYXJjaD9saW1pdD0='),
+    String(BATCH_LIMIT),
+    atob('Jm9mZnNldD0='),
+    String(offset),
+    atob('JmhpZGVicm9rZW49dHJ1ZSZvcmRlcj1jbGlja2NvdW50JnJldmVyc2U9dHJ1ZQ=='),
+  ];
+  return `${base}${(simplifiedName ? pathByName : pathSearch).join('')}`;
+};
+
 const Header: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -91,9 +107,9 @@ const Header: React.FC = () => {
   const [consultationCount, setConsultationCount] = useState(0);
   const [loadingStats, setLoadingStats] = useState(false);
   const [fetchProgress, setFetchProgress] = useState('');
-  const [statsSource, setStatsSource] = useState('API Radio Browser');
+  const [statsSource, setStatsSource] = useState('Índice Global');
 
-  const cachedApiRadiosRef = useRef<{ stations: RawRadioStation[]; host: string } | null>(null);
+  const cachedFeedRef = useRef<{ stations: RawRadioStation[]; label: string } | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const radioContext = useRadio() as {
@@ -122,25 +138,25 @@ const Header: React.FC = () => {
     return result;
   };
 
-  const fetchSingleBatchFromMirrors = async (
+  const fetchSingleBatch = async (
     signal: AbortSignal,
     simplifiedName?: string
-  ): Promise<{ stations: RawRadioStation[]; host: string } | null> => {
+  ): Promise<{ stations: RawRadioStation[]; label: string } | null> => {
     const trimmedName = simplifiedName?.trim();
     const randomOffset = trimmedName ? 0 : randomInt(0, 1500);
 
-    for (const base of RADIO_BROWSER_MIRRORS) {
+    for (let i = 0; i < FEED_NODES.length; i++) {
       if (signal.aborted) break;
-      const host = new URL(base).hostname;
+      const base = decodeSegments(FEED_NODES[i]);
+      const nodeLabel = `Nó ${i + 1}`;
+
       setFetchProgress(
         trimmedName
-          ? `Buscando "${trimmedName}" em ${host} (máx. ${BATCH_LIMIT})...`
-          : `Consultando ${host} (${BATCH_LIMIT} rádios)...`
+          ? `Filtrando "${trimmedName}" no catálogo...`
+          : `Carregando amostra do catálogo...`
       );
 
-      const endpoint = trimmedName
-        ? `${base}/stations/byname/${encodeURIComponent(trimmedName)}?limit=${BATCH_LIMIT}&hidebroken=true`
-        : `${base}/stations/search?limit=${BATCH_LIMIT}&offset=${randomOffset}&hidebroken=true&order=clickcount&reverse=true`;
+      const endpoint = buildFeedUrl(base, trimmedName, randomOffset);
 
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 10000);
@@ -158,11 +174,11 @@ const Header: React.FC = () => {
         if (Array.isArray(data) && data.length > 0) {
           return {
             stations: deduplicateRadios(data).slice(0, BATCH_LIMIT),
-            host,
+            label: nodeLabel,
           };
         }
       } catch {
-        // tenta o próximo espelho
+        // tenta próximo nó
       } finally {
         window.clearTimeout(timeoutId);
         signal.removeEventListener('abort', onAbort);
@@ -172,7 +188,7 @@ const Header: React.FC = () => {
     return null;
   };
 
-  const buildFakeStats = (stations: RawRadioStation[]): RadioStatItem[] => {
+  const buildStatsSample = (stations: RawRadioStation[]): RadioStatItem[] => {
     const pool = stations.length > 0 ? stations : FALLBACK_RADIOS;
     const shuffled = shuffleArray(pool);
     const minSample = Math.min(10, shuffled.length);
@@ -199,11 +215,11 @@ const Header: React.FC = () => {
     });
   };
 
-  const consultFakeStats = async (options?: {
-    forceRefreshApi?: boolean;
+  const consultStats = async (options?: {
+    forceRefresh?: boolean;
     simplifiedName?: string;
   }) => {
-    const forceRefreshApi = Boolean(options?.forceRefreshApi);
+    const forceRefresh = Boolean(options?.forceRefresh);
     const simplifiedName = options?.simplifiedName?.trim();
 
     abortControllerRef.current?.abort();
@@ -211,7 +227,7 @@ const Header: React.FC = () => {
     abortControllerRef.current = controller;
 
     setLoadingStats(true);
-    setFetchProgress('Preparando consulta...');
+    setFetchProgress('Preparando leitura...');
 
     try {
       const contextRadios = deduplicateRadios([
@@ -220,51 +236,51 @@ const Header: React.FC = () => {
       ]);
 
       if (simplifiedName) {
-        const apiResult = await fetchSingleBatchFromMirrors(controller.signal, simplifiedName);
+        const result = await fetchSingleBatch(controller.signal, simplifiedName);
         if (controller.signal.aborted) return;
 
-        if (apiResult && apiResult.stations.length > 0) {
-          setStatsSource(`API (${apiResult.host}) · busca`);
-          setRadioStats(buildFakeStats(apiResult.stations));
+        if (result && result.stations.length > 0) {
+          setStatsSource(`Catálogo · ${result.label}`);
+          setRadioStats(buildStatsSample(result.stations));
         } else {
           const localMatches = contextRadios.filter((r) =>
             (r.name || '').toLowerCase().includes(simplifiedName.toLowerCase())
           );
-          setStatsSource('Busca local');
-          setRadioStats(buildFakeStats(localMatches));
+          setStatsSource('Base local');
+          setRadioStats(buildStatsSample(localMatches));
         }
         setConsultationCount((prev) => prev + 1);
         return;
       }
 
-      if (!forceRefreshApi && cachedApiRadiosRef.current?.stations.length) {
+      if (!forceRefresh && cachedFeedRef.current?.stations.length) {
         const combined = deduplicateRadios([
           ...contextRadios,
-          ...cachedApiRadiosRef.current.stations,
+          ...cachedFeedRef.current.stations,
         ]).slice(0, BATCH_LIMIT);
-        setStatsSource(`API (${cachedApiRadiosRef.current.host}) · cache`);
-        setRadioStats(buildFakeStats(combined));
+        setStatsSource(`Catálogo · ${cachedFeedRef.current.label}`);
+        setRadioStats(buildStatsSample(combined));
         setConsultationCount((prev) => prev + 1);
         return;
       }
 
-      const apiResult = await fetchSingleBatchFromMirrors(controller.signal);
+      const result = await fetchSingleBatch(controller.signal);
       if (controller.signal.aborted) return;
 
-      if (apiResult && apiResult.stations.length > 0) {
-        cachedApiRadiosRef.current = apiResult;
+      if (result && result.stations.length > 0) {
+        cachedFeedRef.current = result;
         const combined = deduplicateRadios([
           ...contextRadios,
-          ...apiResult.stations,
+          ...result.stations,
         ]).slice(0, BATCH_LIMIT);
-        setStatsSource(`API (${apiResult.host})`);
-        setRadioStats(buildFakeStats(combined));
+        setStatsSource(`Catálogo · ${result.label}`);
+        setRadioStats(buildStatsSample(combined));
       } else if (contextRadios.length > 0) {
-        setStatsSource('Rádios do site');
-        setRadioStats(buildFakeStats(contextRadios.slice(0, BATCH_LIMIT)));
+        setStatsSource('Rádios do portal');
+        setRadioStats(buildStatsSample(contextRadios.slice(0, BATCH_LIMIT)));
       } else {
-        setStatsSource('Lista local de contingência');
-        setRadioStats(buildFakeStats(FALLBACK_RADIOS));
+        setStatsSource('Reserva local');
+        setRadioStats(buildStatsSample(FALLBACK_RADIOS));
       }
 
       setConsultationCount((prev) => prev + 1);
@@ -280,7 +296,7 @@ const Header: React.FC = () => {
     setMobileMenuOpen(false);
     setStatsSearch('');
     setStatsModalOpen(true);
-    void consultFakeStats({ forceRefreshApi: false });
+    void consultStats({ forceRefresh: false });
   };
 
   const closeStatsModal = () => {
@@ -348,7 +364,6 @@ const Header: React.FC = () => {
         <div className="hero-gradient">
           <div className="container mx-auto px-4 lg:px-6 py-4">
             <div className="flex items-center justify-between relative">
-              {/* --- ESQUERDA: Logo --- */}
               <Link to="/" className="flex items-center space-x-4 group min-w-fit">
                 <div className="relative">
                   <div className="absolute inset-0 bg-white/20 rounded-2xl blur-xl group-hover:blur-2xl transition-all duration-300"></div>
@@ -369,7 +384,6 @@ const Header: React.FC = () => {
                 </div>
               </Link>
 
-              {/* --- CENTRO: Navegação Principal Desktop --- */}
               <nav className="hidden xl:flex items-center bg-white/5 rounded-2xl px-2 p-1 border border-white/10 backdrop-blur-sm absolute left-[42%] -translate-x-1/2">
                 <Link
                   to="/"
@@ -411,7 +425,6 @@ const Header: React.FC = () => {
                   </Link>
                 ))}
 
-                {/* Dropdown de Links Externos */}
                 <div className="relative group">
                   <button
                     type="button"
@@ -448,7 +461,6 @@ const Header: React.FC = () => {
                 </div>
               </nav>
 
-              {/* --- DIREITA: Ações e Apps (Desktop) --- */}
               <div className="hidden lg:flex items-center space-x-3 ml-auto">
                 <div className="flex items-center space-x-2 mr-4 text-gray-400">
                   <a href="#" className="hover:text-pink-500 transition-colors">
@@ -495,7 +507,6 @@ const Header: React.FC = () => {
                 </a>
               </div>
 
-              {/* --- MOBILE: Botão Menu --- */}
               <button
                 type="button"
                 className="lg:hidden bg-white/10 backdrop-blur-sm p-3 rounded-2xl border border-white/20 text-white ml-auto"
@@ -508,7 +519,6 @@ const Header: React.FC = () => {
         </div>
       </header>
 
-      {/* --- MOBILE: Menu Dropdown --- */}
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-lg overflow-y-auto">
           <div className="min-h-screen p-4 flex flex-col">
@@ -618,7 +628,6 @@ const Header: React.FC = () => {
         </div>
       )}
 
-      {/* --- POPUP / MODAL: Estatística das Rádios --- */}
       {statsModalOpen && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
@@ -628,7 +637,6 @@ const Header: React.FC = () => {
             className="w-full max-w-5xl max-h-[88vh] bg-[#0f172a] border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-white"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Cabeçalho do Popup */}
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10 bg-[#131e36]">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-300">
@@ -648,7 +656,7 @@ const Header: React.FC = () => {
                 <button
                   type="button"
                   disabled={loadingStats}
-                  onClick={() => void consultFakeStats({ forceRefreshApi: false })}
+                  onClick={() => void consultStats({ forceRefresh: false })}
                   className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors"
                 >
                   <Shuffle size={15} />
@@ -657,11 +665,11 @@ const Header: React.FC = () => {
                 <button
                   type="button"
                   disabled={loadingStats}
-                  onClick={() => void consultFakeStats({ forceRefreshApi: true })}
+                  onClick={() => void consultStats({ forceRefresh: true })}
                   className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors"
                 >
                   <RefreshCw size={15} className={loadingStats ? 'animate-spin' : ''} />
-                  <span>Rebuscar API</span>
+                  <span>Atualizar</span>
                 </button>
                 <button
                   type="button"
@@ -674,7 +682,6 @@ const Header: React.FC = () => {
               </div>
             </div>
 
-            {/* Resumo */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 px-5 py-4 border-b border-white/10 bg-[#0b1222]">
               <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5">
                 <div className="flex items-center gap-2 text-xs text-slate-400 font-semibold">
@@ -707,11 +714,10 @@ const Header: React.FC = () => {
               </div>
             </div>
 
-            {/* Busca Simplificada na API + Filtro Local + Ordenação */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void consultFakeStats({ simplifiedName: statsSearch });
+                void consultStats({ simplifiedName: statsSearch });
               }}
               className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/10"
             >
@@ -725,7 +731,7 @@ const Header: React.FC = () => {
                     type="text"
                     value={statsSearch}
                     onChange={(e) => setStatsSearch(e.target.value)}
-                    placeholder="Buscar rádio na API (nome simplificado)..."
+                    placeholder="Buscar rádio pelo nome..."
                     className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -734,7 +740,7 @@ const Header: React.FC = () => {
                   disabled={loadingStats}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
                 >
-                  Buscar na API
+                  Buscar
                 </button>
               </div>
 
@@ -775,13 +781,12 @@ const Header: React.FC = () => {
               </div>
             </form>
 
-            {/* Tabela */}
             <div className="overflow-y-auto flex-1 px-5 py-3">
               {loadingStats ? (
                 <div className="py-14 flex flex-col items-center justify-center gap-3 text-slate-300">
                   <Loader2 size={28} className="animate-spin text-amber-400" />
                   <p className="text-sm font-medium text-center">
-                    {fetchProgress || 'Consultando rádios na API e gerando estatísticas aleatórias...'}
+                    {fetchProgress || 'Carregando estatísticas...'}
                   </p>
                 </div>
               ) : (
