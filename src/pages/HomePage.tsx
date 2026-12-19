@@ -3687,19 +3687,6 @@ const HomePage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
-              <a
-                href={`https://music.youtube.com/search?q=${encodeURIComponent(
-                  `${recommendedTrack.artist} ${recommendedTrack.title}`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition shadow-sm"
-                title="Ouvir música completa no YouTube Music"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                YouTube Music
-              </a>
-
               <div className="hidden sm:flex items-center gap-2">
                 <button
                   type="button"
