@@ -127,6 +127,10 @@ const RADIOJOBS_BRAND_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
 const FALLBACK_RADIO_LOGO = 'https://radiojobs.com.br/marcajobs.jpeg';
 const SECTION_DISPLAY_COUNT = 12;
 
+// Duração da recomendação prévia antes do comercial
+const RECOMMENDATION_DURATION_SECONDS = 30;
+const RECOMMENDATION_SKIP_AFTER_SECONDS = 5;
+
 // Limites de ouvintes fictícios ao vivo
 const MIN_LIVE_LISTENERS = 10;
 const MAX_LIVE_LISTENERS = 2879;
@@ -167,6 +171,33 @@ const RADIO_BROWSER_MIRRORS = [
   'https://de1.api.radio-browser.info/json',
   'https://fi1.api.radio-browser.info/json',
 ];
+
+// Função auxiliar para falar a recomendação em voz alta (pt-BR)
+const speakRecommendation = (text: string) => {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'pt-BR';
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      utterance.volume = 1.0;
+      window.speechSynthesis.speak(utterance);
+    }
+  } catch (err) {
+    console.warn('Síntese de voz não suportada neste navegador:', err);
+  }
+};
+
+const stopSpeaking = () => {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    // Ignora
+  }
+};
 
 // ============================================================================
 // INTEGRAÇÃO DEEZER API (VIA JSONP + CACHE)
@@ -276,7 +307,6 @@ const fetchDeezerChartSampleJsonp = (): Promise<DeezerChartTrack[]> =>
             item?.album?.cover ||
             FALLBACK_RADIO_LOGO,
           previewUrl: item?.preview || undefined,
-          
         }));
         resolve(mapped);
       } else {
@@ -305,7 +335,6 @@ const fetchDiverseTop20FromDeezer = async (
   const halfHourBucket = Math.floor(Date.now() / DEEZER_TOP20_REFRESH_INTERVAL_MS);
   const effectiveSeed = halfHourBucket * 97 + seed * 13;
 
-  // Seleciona 12 estilos diferentes por rodada para garantir variedade máxima
   const rotatedStyles = [...TOP20_STYLE_QUERIES];
   const shift = effectiveSeed % rotatedStyles.length;
   const selectedStyles = [
@@ -316,7 +345,7 @@ const fetchDiverseTop20FromDeezer = async (
   const [chartSample, ...styleResults] = await Promise.all([
     fetchDeezerChartSampleJsonp(),
     ...selectedStyles.map((st, idx) => {
-      const offset = ((effectiveSeed + idx * 7) % 6) * 5; // 0, 5, 10, 15, 20, 25
+      const offset = ((effectiveSeed + idx * 7) % 6) * 5;
       return queryDeezerJsonp(st.query, 4, offset);
     }),
   ]);
@@ -356,7 +385,6 @@ const fetchDiverseTop20FromDeezer = async (
     });
   };
 
-  // Intercala 1-2 faixas de cada estilo selecionado (passada 1: evita repetição recente)
   const maxPerStyle = 2;
   for (let round = 0; round < maxPerStyle; round++) {
     for (let sIdx = 0; sIdx < styleResults.length; sIdx++) {
@@ -371,7 +399,6 @@ const fetchDiverseTop20FromDeezer = async (
     if (collected.length >= 20) break;
   }
 
-  // Completa com chart oficial se faltar alguma vaga
   if (collected.length < 20 && Array.isArray(chartSample)) {
     const startIdx = effectiveSeed % Math.max(1, chartSample.length);
     const orderedChart = [
@@ -395,7 +422,6 @@ const fetchDiverseTop20FromDeezer = async (
     }
   }
 
-  // Segunda passada permitindo IDs antigos caso o pool total seja menor que 20
   if (collected.length < 20) {
     for (let sIdx = 0; sIdx < styleResults.length; sIdx++) {
       for (const item of styleResults[sIdx] || []) {
@@ -964,6 +990,7 @@ const HomePage: React.FC = () => {
   const adAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const adTimerRef = useRef<number | null>(null);
+  const recTimerRef = useRef<number | null>(null);
   const recentTop20IdsRef = useRef<Set<number>>(new Set());
   const top20SeedRef = useRef<number>(0);
 
@@ -986,7 +1013,15 @@ const HomePage: React.FC = () => {
   const [playingPreviewId, setPlayingPreviewId] = useState<number | null>(null);
 
   // ============================================================================
-  // ESTADOS DO COMERCIAL PRÉ-ROLL (30s, PULAR APÓS 5s)
+  // ESTADOS DA RECOMENDAÇÃO DE 30s ANTES DO COMERCIAL
+  // ============================================================================
+  const [isPlayingRecommendation, setIsPlayingRecommendation] = useState(false);
+  const [recommendedTrack, setRecommendedTrack] = useState<DeezerChartTrack | null>(null);
+  const [recElapsed, setRecElapsed] = useState(0);
+  const [recRemaining, setRecRemaining] = useState(RECOMMENDATION_DURATION_SECONDS);
+
+  // ============================================================================
+  // ESTADOS DO COMERCIAL PRÉ-ROLL (PULAR APÓS 5s)
   // ============================================================================
   const [isPlayingAd, setIsPlayingAd] = useState(false);
   const [currentAd, setCurrentAd] = useState<PreRollAd | null>(null);
@@ -1024,7 +1059,12 @@ const HomePage: React.FC = () => {
           if (Array.isArray(parsed?.recentIds)) {
             recentTop20IdsRef.current = new Set<number>(parsed.recentIds.slice(-80));
           }
-          if (!isManual && Array.isArray(parsed?.tracks) && parsed.tracks.length > 0 && parsed.bucket === savedBucket) {
+          if (
+            !isManual &&
+            Array.isArray(parsed?.tracks) &&
+            parsed.tracks.length > 0 &&
+            parsed.bucket === savedBucket
+          ) {
             setDeezerTop20(parsed.tracks);
             if (parsed.updatedAt) setTop20UpdatedAt(parsed.updatedAt);
             setLoadingTop20(false);
@@ -1075,7 +1115,6 @@ const HomePage: React.FC = () => {
 
   useEffect(() => {
     loadDeezerTop20(false);
-    // Atualiza o ranking automaticamente de 30 em 30 minutos
     const chartInterval = window.setInterval(() => {
       top20SeedRef.current += 1;
       loadDeezerTop20(false);
@@ -1089,11 +1128,19 @@ const HomePage: React.FC = () => {
     (track: DeezerChartTrack) => {
       if (!track.previewUrl || !previewAudioRef.current) return;
 
-      if (playingPreviewId === track.id) {
+      if (playingPreviewId === track.id && !isPlayingRecommendation) {
         previewAudioRef.current.pause();
         setPlayingPreviewId(null);
         return;
       }
+
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      stopSpeaking();
+      setIsPlayingRecommendation(false);
+      setRecommendedTrack(null);
 
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
@@ -1113,7 +1160,7 @@ const HomePage: React.FC = () => {
           setPlayingPreviewId(null);
         });
     },
-    [playingPreviewId, localMuted, localVolume]
+    [playingPreviewId, isPlayingRecommendation, localMuted, localVolume]
   );
 
   const syncDeezerForStation = useCallback(
@@ -1393,16 +1440,20 @@ const HomePage: React.FC = () => {
       if (adTimerRef.current) {
         window.clearInterval(adTimerRef.current);
       }
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+      }
+      stopSpeaking();
     };
   }, []);
 
   useEffect(() => {
-    if (currentStation && audioRef.current && !isPlayingAd) {
+    if (currentStation && audioRef.current && !isPlayingAd && !isPlayingRecommendation) {
       audioRef.current.pause();
       setLocalActiveStation(null);
       setLocalIsPlaying(false);
     }
-  }, [currentStation, isPlayingAd]);
+  }, [currentStation, isPlayingAd, isPlayingRecommendation]);
 
   const startStationDirect = useCallback(
     async (station: ExtendedRadioStation) => {
@@ -1470,6 +1521,14 @@ const HomePage: React.FC = () => {
 
   const startPreRollAdForStation = useCallback(
     (station: ExtendedRadioStation) => {
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      stopSpeaking();
+      setIsPlayingRecommendation(false);
+      setRecommendedTrack(null);
+
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         setPlayingPreviewId(null);
@@ -1518,6 +1577,135 @@ const HomePage: React.FC = () => {
       }, 250);
     },
     [localMuted, localVolume, finishAdAndPlayStation, syncDeezerForStation]
+  );
+
+  // ============================================================================
+  // RECOMENDAÇÃO DE 30s + ANÚNCIO DE VOZ ANTES DO COMERCIAL
+  // ============================================================================
+  const finishRecommendationAndStartAd = useCallback(
+    (stationToPlay?: ExtendedRadioStation | null) => {
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      stopSpeaking();
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        setPlayingPreviewId(null);
+      }
+
+      const target = stationToPlay || pendingStation;
+      setIsPlayingRecommendation(false);
+      setRecommendedTrack(null);
+      setRecElapsed(0);
+      setRecRemaining(RECOMMENDATION_DURATION_SECONDS);
+
+      if (target) {
+        startPreRollAdForStation(target);
+      }
+    },
+    [pendingStation, startPreRollAdForStation]
+  );
+
+  const startRecommendationForStation = useCallback(
+    async (station: ExtendedRadioStation) => {
+      // Limpa timers e áudios anteriores
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      if (adTimerRef.current) {
+        window.clearInterval(adTimerRef.current);
+        adTimerRef.current = null;
+      }
+      stopSpeaking();
+
+      if (audioRef.current) audioRef.current.pause();
+      if (adAudioRef.current) adAudioRef.current.pause();
+      if (previewAudioRef.current) previewAudioRef.current.pause();
+
+      setLocalIsPlaying(false);
+      setIsPlayingAd(false);
+      setCurrentAd(null);
+      setPlayingPreviewId(null);
+      setAudioError(null);
+
+      // Seleciona uma música com prévia de 30s do Top 20 ou busca via Deezer para a rádio
+      const tracksWithPreview = deezerTop20.filter((t) => Boolean(t.previewUrl));
+      let chosenTrack: DeezerChartTrack | null = null;
+
+      if (tracksWithPreview.length > 0) {
+        chosenTrack =
+          tracksWithPreview[Math.floor(Math.random() * tracksWithPreview.length)];
+      } else {
+        const stationTrack = await syncDeezerForStation(station, false);
+        if (stationTrack && stationTrack.previewUrl) {
+          chosenTrack = {
+            id: stationTrack.trackId,
+            rank: 1,
+            title: stationTrack.title,
+            artist: stationTrack.artist,
+            albumTitle: stationTrack.albumTitle,
+            coverUrl: stationTrack.coverUrl,
+            previewUrl: stationTrack.previewUrl,
+          };
+        }
+      }
+
+      // Caso nenhuma prévia esteja disponível, avança diretamente para o comercial
+      if (!chosenTrack || !chosenTrack.previewUrl) {
+        startPreRollAdForStation(station);
+        return;
+      }
+
+      setPendingStation(station);
+      setRecommendedTrack(chosenTrack);
+      setRecElapsed(0);
+      setRecRemaining(RECOMMENDATION_DURATION_SECONDS);
+      setIsPlayingRecommendation(true);
+
+      // Fala "Nós indicamos a você..." antes/durante o início da prévia
+      speakRecommendation(
+        `Nós indicamos a você: ${chosenTrack.title}, de ${chosenTrack.artist}.`
+      );
+
+      // Inicia a prévia de 30 segundos
+      setTimeout(() => {
+        if (previewAudioRef.current && chosenTrack?.previewUrl) {
+          previewAudioRef.current.src = chosenTrack.previewUrl;
+          previewAudioRef.current.currentTime = 0;
+          previewAudioRef.current.volume = localMuted ? 0 : localVolume;
+          previewAudioRef.current
+            .play()
+            .then(() => {
+              setPlayingPreviewId(chosenTrack!.id);
+            })
+            .catch((err) => {
+              console.warn('Autoplay da prévia bloqueado:', err);
+            });
+        }
+      }, 150);
+
+      const startTime = Date.now();
+      recTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        const remaining = Math.max(0, RECOMMENDATION_DURATION_SECONDS - elapsed);
+        setRecElapsed(elapsed);
+        setRecRemaining(remaining);
+
+        if (elapsed >= RECOMMENDATION_DURATION_SECONDS) {
+          finishRecommendationAndStartAd(station);
+        }
+      }, 250);
+    },
+    [
+      deezerTop20,
+      localMuted,
+      localVolume,
+      syncDeezerForStation,
+      startPreRollAdForStation,
+      finishRecommendationAndStartAd,
+    ]
   );
 
   const handleShareStation = useCallback(
@@ -1919,12 +2107,13 @@ const HomePage: React.FC = () => {
       currentStation?.stationuuid === station.stationuuid ||
       localActiveStation?.stationuuid === station.stationuuid;
 
-    if (isSameStation && !isPlayingAd) {
+    if (isSameStation && !isPlayingAd && !isPlayingRecommendation) {
       await startStationDirect(station);
       return;
     }
 
-    startPreRollAdForStation(station);
+    // Inicia: Recomendação 30s (com voz "Nós indicamos a você") -> Comercial -> Rádio ao vivo
+    startRecommendationForStation(station);
   };
 
   const formatStationSubtitle = (station: ExtendedRadioStation, track?: DeezerNowPlaying | null) => {
@@ -1976,7 +2165,8 @@ const HomePage: React.FC = () => {
       >
         {stationsList.map((station) => {
           const isSelected = activeStation?.stationuuid === station.stationuuid;
-          const isStationPlaying = isSelected && isAudioPlaying && !isPlayingAd;
+          const isStationPlaying =
+            isSelected && isAudioPlaying && !isPlayingAd && !isPlayingRecommendation;
           const isStationBuffering =
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
           const homepageUrl = normalizeHomepageUrl(station.homepage);
@@ -2128,7 +2318,8 @@ const HomePage: React.FC = () => {
       <div className={`grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 ${extraGridClass}`}>
         {stationsList.map((station) => {
           const isSelected = activeStation?.stationuuid === station.stationuuid;
-          const isStationPlaying = isSelected && isAudioPlaying && !isPlayingAd;
+          const isStationPlaying =
+            isSelected && isAudioPlaying && !isPlayingAd && !isPlayingRecommendation;
           const isStationBuffering =
             localActiveStation?.stationuuid === station.stationuuid && localIsBuffering;
           const homepageUrl = normalizeHomepageUrl(station.homepage);
@@ -2447,6 +2638,8 @@ const HomePage: React.FC = () => {
 
   const activeHomepageUrl = normalizeHomepageUrl(activeStation?.homepage);
   const activeListenersCount = getStationListenersCount(activeStation?.stationuuid).toLocaleString('pt-BR');
+  const canSkipRec = isPlayingRecommendation && recElapsed >= RECOMMENDATION_SKIP_AFTER_SECONDS;
+  const secondsUntilSkipRec = Math.max(0, RECOMMENDATION_SKIP_AFTER_SECONDS - recElapsed);
   const canSkipAd = isPlayingAd && currentAd ? adElapsed >= currentAd.skipAfterSeconds : false;
   const secondsUntilSkip = currentAd ? Math.max(0, currentAd.skipAfterSeconds - adElapsed) : 0;
 
@@ -2490,16 +2683,25 @@ const HomePage: React.FC = () => {
         }}
       />
 
-      {/* Elemento de áudio dedicado para comerciais pré-roll (30s) */}
+      {/* Elemento de áudio dedicado para comerciais pré-roll */}
       <audio id="home-ad-audio" ref={adAudioRef} preload="none" />
 
-      {/* Elemento de áudio dedicado para prévias de 30s do Top 20 Rádio Jobs */}
+      {/* Elemento de áudio dedicado para prévias de 30s (Top 20 e recomendação pré-comercial) */}
       <audio
         id="deezer-preview-audio"
         ref={previewAudioRef}
         preload="none"
-        onEnded={() => setPlayingPreviewId(null)}
-        onPause={() => setPlayingPreviewId(null)}
+        onEnded={() => {
+          setPlayingPreviewId(null);
+          if (isPlayingRecommendation) {
+            finishRecommendationAndStartAd();
+          }
+        }}
+        onPause={() => {
+          if (!isPlayingRecommendation) {
+            setPlayingPreviewId(null);
+          }
+        }}
       />
 
       {/* 1. TAGS SUGESTIVAS DE RÁDIOS */}
@@ -3091,7 +3293,8 @@ const HomePage: React.FC = () => {
             }`}
           >
             {deezerTop20.map((track) => {
-              const isPreviewPlaying = playingPreviewId === track.id;
+              const isPreviewPlaying =
+                playingPreviewId === track.id && !isPlayingRecommendation;
               const badgeColor =
                 track.rank === 1
                   ? 'bg-yellow-400 text-gray-950'
@@ -3434,8 +3637,135 @@ const HomePage: React.FC = () => {
         </section>
       )}
 
+      {/* ===================================================================== */}
+      {/* BARRA DE RECOMENDAÇÃO DE 30s ("NÓS INDICAMOS A VOCÊ") ANTES DO ANÚNCIO */}
+      {/* ===================================================================== */}
+      {isPlayingRecommendation && recommendedTrack && (
+        <div className="fixed bottom-0 inset-x-0 z-50 bg-gradient-to-r from-green-950 via-gray-950 to-green-950 backdrop-blur-md text-white border-t-2 border-green-400 shadow-2xl">
+          <div className="w-full h-1 bg-gray-800">
+            <div
+              className="h-full bg-green-400 transition-all duration-300"
+              style={{
+                width: `${Math.min(
+                  100,
+                  (recElapsed / RECOMMENDATION_DURATION_SECONDS) * 100
+                )}%`,
+              }}
+            />
+          </div>
+
+          <div className="max-w-[1515px] mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <img
+                src={recommendedTrack.coverUrl || RADIOJOBS_BRAND_LOGO}
+                alt={`${recommendedTrack.artist} - ${recommendedTrack.title}`}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = RADIOJOBS_BRAND_LOGO;
+                }}
+                className="w-12 h-12 rounded-xl object-cover border border-green-400/60 flex-shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-500 text-gray-950">
+                    <Music className="w-3 h-3" />
+                    Nós indicamos a você • {recRemaining}s
+                  </span>
+                  {pendingStation && (
+                    <span className="text-xs text-gray-300 truncate">
+                      Depois: comercial e{' '}
+                      <strong className="text-white">{pendingStation.name.trim()}</strong>
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm sm:text-base font-bold text-white truncate mt-0.5">
+                  {recommendedTrack.title}{' '}
+                  <span className="text-green-300 font-medium">
+                    — {recommendedTrack.artist}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 flex-wrap">
+              <a
+                href={`https://music.youtube.com/search?q=${encodeURIComponent(
+                  `${recommendedTrack.artist} ${recommendedTrack.title}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition shadow-sm"
+                title="Ouvir música completa no YouTube Music"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                YouTube Music
+              </a>
+
+              <div className="hidden sm:flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLocalMuted(!localMuted)}
+                  className="text-gray-300 hover:text-white transition"
+                  aria-label="Mutar ou desmutar"
+                >
+                  {localMuted || localVolume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={localMuted ? 0 : localVolume}
+                  onChange={(e) => {
+                    setLocalMuted(false);
+                    setLocalVolume(parseFloat(e.target.value));
+                  }}
+                  className="w-20 accent-green-400 cursor-pointer"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={!canSkipRec}
+                onClick={() => finishRecommendationAndStartAd()}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition shadow-lg ${
+                  canSkipRec
+                    ? 'bg-yellow-400 hover:bg-yellow-300 text-gray-950 cursor-pointer active:scale-95'
+                    : 'bg-gray-800 text-gray-400 cursor-not-allowed border border-gray-700'
+                }`}
+              >
+                {canSkipRec ? (
+                  <>
+                    <span>Ir para o anúncio</span>
+                    <SkipForward className="w-4 h-4" />
+                  </>
+                ) : (
+                  <span>Pular em {secondsUntilSkipRec}s</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (recTimerRef.current) window.clearInterval(recTimerRef.current);
+                  stopSpeaking();
+                  if (previewAudioRef.current) previewAudioRef.current.pause();
+                  setPlayingPreviewId(null);
+                  setIsPlayingRecommendation(false);
+                  setRecommendedTrack(null);
+                  setPendingStation(null);
+                }}
+                className="p-2 text-gray-400 hover:text-white transition"
+                aria-label="Fechar recomendação"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* BARRA DO COMERCIAL PRÉ-ROLL */}
-      {isPlayingAd && currentAd && (
+      {!isPlayingRecommendation && isPlayingAd && currentAd && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-950/98 backdrop-blur-md text-white border-t-2 border-yellow-400 shadow-2xl">
           <div className="w-full h-1 bg-gray-800">
             <div
@@ -3533,7 +3863,7 @@ const HomePage: React.FC = () => {
       )}
 
       {/* MINI PLAYER FIXO DA RÁDIO */}
-      {!isPlayingAd && localActiveStation && (
+      {!isPlayingRecommendation && !isPlayingAd && localActiveStation && (
         <div className="fixed bottom-0 inset-x-0 z-50 bg-gray-900/95 backdrop-blur-md text-white border-t border-gray-800 shadow-2xl">
           <div className="max-w-[1515px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
