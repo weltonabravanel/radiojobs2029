@@ -1,24 +1,43 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Radio, Heart, Clock, Globe, Menu, X,
   Sparkles, Smartphone, ExternalLink, ChevronDown,
   Instagram, Facebook, Youtube, MessageCircle,
-  BarChart3, RefreshCw, Users, Search
+  BarChart3, RefreshCw, Users, Search, Loader2, Shuffle
 } from 'lucide-react';
 import { useRadio } from '../contexts/RadioContext';
 
 interface RadioStatItem {
   id: string;
   name: string;
-  country?: string;
-  genre?: string;
+  country: string;
+  genre: string;
   accesses: number;
   totalMinutes: number;
   avgMinutes: number;
 }
 
-const FALLBACK_RADIOS = [
+interface RawRadioStation {
+  id?: string | number;
+  stationuuid?: string;
+  uuid?: string;
+  changeuuid?: string;
+  name?: string;
+  country?: string;
+  tags?: string;
+  genre?: string;
+}
+
+const RADIO_BROWSER_MIRRORS = [
+  'https://de2.api.radio-browser.info/json',
+  'https://de1.api.radio-browser.info/json',
+  'https://fi1.api.radio-browser.info/json',
+];
+
+const BATCH_LIMIT = 500; // Apenas 500 rádios por consulta
+
+const FALLBACK_RADIOS: RawRadioStation[] = [
   { id: 'fb-1', name: 'Rádio Jovem FM', country: 'Brasil', genre: 'Pop' },
   { id: 'fb-2', name: 'Transamérica Hits', country: 'Brasil', genre: 'Hits' },
   { id: 'fb-3', name: 'CBN Ao Vivo', country: 'Brasil', genre: 'Notícias' },
@@ -29,10 +48,37 @@ const FALLBACK_RADIOS = [
 const randomInt = (min: number, max: number) =>
   Math.floor(Math.random() * (max - min + 1)) + min;
 
+const shuffleArray = <T,>(items: T[]): T[] => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
 const formatDuration = (totalMinutes: number) => {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return `${hours.toLocaleString('pt-BR')}h ${minutes}min`;
+};
+
+const normalizeStationKey = (item: RawRadioStation, idx: number) =>
+  String(
+    item.stationuuid ||
+      item.uuid ||
+      item.changeuuid ||
+      item.id ||
+      `${(item.name || 'radio').trim().toLowerCase()}-${idx}`
+  );
+
+const extractGenre = (item: RawRadioStation) => {
+  if (item.genre && item.genre.trim()) return item.genre.trim();
+  if (item.tags && item.tags.trim()) {
+    const firstTag = item.tags.split(',')[0]?.trim();
+    if (firstTag) return firstTag;
+  }
+  return 'Variado';
 };
 
 const Header: React.FC = () => {
@@ -40,27 +86,19 @@ const Header: React.FC = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [statsSearch, setStatsSearch] = useState('');
-  const [sortBy, setSortBy] = useState<'accesses' | 'time'>('accesses');
+  const [sortBy, setSortBy] = useState<'random' | 'accesses' | 'time'>('random');
   const [radioStats, setRadioStats] = useState<RadioStatItem[]>([]);
+  const [consultationCount, setConsultationCount] = useState(0);
+  const [loadingStats, setLoadingStats] = useState(false);
+  const [fetchProgress, setFetchProgress] = useState('');
+  const [statsSource, setStatsSource] = useState('API Radio Browser');
+
+  const cachedApiRadiosRef = useRef<{ stations: RawRadioStation[]; host: string } | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const radioContext = useRadio() as {
-    stations?: Array<{
-      id?: string | number;
-      stationuuid?: string;
-      name?: string;
-      country?: string;
-      tags?: string;
-      genre?: string;
-    }>;
-    radios?: Array<{
-      id?: string | number;
-      stationuuid?: string;
-      name?: string;
-      country?: string;
-      tags?: string;
-      genre?: string;
-    }>;
-    applyFilters?: (filters: unknown) => void;
+    stations?: RawRadioStation[];
+    radios?: RawRadioStation[];
   };
 
   const location = useLocation();
@@ -68,48 +106,200 @@ const Header: React.FC = () => {
   const toggleMobileMenu = () => setMobileMenuOpen((prev) => !prev);
   const isActive = (path: string) => location.pathname === path;
 
-  const generateFakeStats = () => {
-    const rawList =
-      (Array.isArray(radioContext?.stations) && radioContext.stations.length > 0
-        ? radioContext.stations
-        : Array.isArray(radioContext?.radios) && radioContext.radios.length > 0
-          ? radioContext.radios
-          : FALLBACK_RADIOS);
+  const deduplicateRadios = (list: RawRadioStation[]): RawRadioStation[] => {
+    const seen = new Set<string>();
+    const result: RawRadioStation[] = [];
 
-    const generated: RadioStatItem[] = rawList.map((item, idx) => {
+    list.forEach((item, idx) => {
+      const name = (item.name || '').trim();
+      if (!name) return;
+      const key = normalizeStationKey(item, idx);
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push(item);
+    });
+
+    return result;
+  };
+
+  const fetchSingleBatchFromMirrors = async (
+    signal: AbortSignal,
+    simplifiedName?: string
+  ): Promise<{ stations: RawRadioStation[]; host: string } | null> => {
+    const trimmedName = simplifiedName?.trim();
+    const randomOffset = trimmedName ? 0 : randomInt(0, 1500);
+
+    for (const base of RADIO_BROWSER_MIRRORS) {
+      if (signal.aborted) break;
+      const host = new URL(base).hostname;
+      setFetchProgress(
+        trimmedName
+          ? `Buscando "${trimmedName}" em ${host} (máx. ${BATCH_LIMIT})...`
+          : `Consultando ${host} (${BATCH_LIMIT} rádios)...`
+      );
+
+      const endpoint = trimmedName
+        ? `${base}/stations/byname/${encodeURIComponent(trimmedName)}?limit=${BATCH_LIMIT}&hidebroken=true`
+        : `${base}/stations/search?limit=${BATCH_LIMIT}&offset=${randomOffset}&hidebroken=true&order=clickcount&reverse=true`;
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 10000);
+      const onAbort = () => controller.abort();
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        const response = await fetch(endpoint, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) continue;
+
+        const data = (await response.json()) as RawRadioStation[];
+        if (Array.isArray(data) && data.length > 0) {
+          return {
+            stations: deduplicateRadios(data).slice(0, BATCH_LIMIT),
+            host,
+          };
+        }
+      } catch {
+        // tenta o próximo espelho
+      } finally {
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onAbort);
+      }
+    }
+
+    return null;
+  };
+
+  const buildFakeStats = (stations: RawRadioStation[]): RadioStatItem[] => {
+    const pool = stations.length > 0 ? stations : FALLBACK_RADIOS;
+    const shuffled = shuffleArray(pool);
+    const minSample = Math.min(10, shuffled.length);
+    const maxSample = Math.min(BATCH_LIMIT, shuffled.length);
+    const sampleSize =
+      shuffled.length <= minSample
+        ? shuffled.length
+        : randomInt(minSample, maxSample);
+
+    return shuffled.slice(0, sampleSize).map((item, idx) => {
       const accesses = randomInt(1000, 50000);
-      const avgMinutes = randomInt(12, 95);
+      const avgMinutes = randomInt(5, 180);
       const totalMinutes = accesses * avgMinutes;
 
       return {
-        id: String(item.stationuuid ?? item.id ?? `radio-${idx}`),
-        name: item.name || `Rádio ${idx + 1}`,
-        country: item.country || 'Brasil',
-        genre: item.genre || (item.tags ? item.tags.split(',')[0].trim() : 'Variado'),
+        id: `${normalizeStationKey(item, idx)}-${Date.now()}-${idx}`,
+        name: (item.name || `Rádio ${idx + 1}`).trim(),
+        country: (item.country || 'Brasil').trim(),
+        genre: extractGenre(item),
         accesses,
         totalMinutes,
         avgMinutes,
       };
     });
+  };
 
-    setRadioStats(generated);
+  const consultFakeStats = async (options?: {
+    forceRefreshApi?: boolean;
+    simplifiedName?: string;
+  }) => {
+    const forceRefreshApi = Boolean(options?.forceRefreshApi);
+    const simplifiedName = options?.simplifiedName?.trim();
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setLoadingStats(true);
+    setFetchProgress('Preparando consulta...');
+
+    try {
+      const contextRadios = deduplicateRadios([
+        ...(Array.isArray(radioContext?.stations) ? radioContext.stations : []),
+        ...(Array.isArray(radioContext?.radios) ? radioContext.radios : []),
+      ]);
+
+      if (simplifiedName) {
+        const apiResult = await fetchSingleBatchFromMirrors(controller.signal, simplifiedName);
+        if (controller.signal.aborted) return;
+
+        if (apiResult && apiResult.stations.length > 0) {
+          setStatsSource(`API (${apiResult.host}) · busca`);
+          setRadioStats(buildFakeStats(apiResult.stations));
+        } else {
+          const localMatches = contextRadios.filter((r) =>
+            (r.name || '').toLowerCase().includes(simplifiedName.toLowerCase())
+          );
+          setStatsSource('Busca local');
+          setRadioStats(buildFakeStats(localMatches));
+        }
+        setConsultationCount((prev) => prev + 1);
+        return;
+      }
+
+      if (!forceRefreshApi && cachedApiRadiosRef.current?.stations.length) {
+        const combined = deduplicateRadios([
+          ...contextRadios,
+          ...cachedApiRadiosRef.current.stations,
+        ]).slice(0, BATCH_LIMIT);
+        setStatsSource(`API (${cachedApiRadiosRef.current.host}) · cache`);
+        setRadioStats(buildFakeStats(combined));
+        setConsultationCount((prev) => prev + 1);
+        return;
+      }
+
+      const apiResult = await fetchSingleBatchFromMirrors(controller.signal);
+      if (controller.signal.aborted) return;
+
+      if (apiResult && apiResult.stations.length > 0) {
+        cachedApiRadiosRef.current = apiResult;
+        const combined = deduplicateRadios([
+          ...contextRadios,
+          ...apiResult.stations,
+        ]).slice(0, BATCH_LIMIT);
+        setStatsSource(`API (${apiResult.host})`);
+        setRadioStats(buildFakeStats(combined));
+      } else if (contextRadios.length > 0) {
+        setStatsSource('Rádios do site');
+        setRadioStats(buildFakeStats(contextRadios.slice(0, BATCH_LIMIT)));
+      } else {
+        setStatsSource('Lista local de contingência');
+        setRadioStats(buildFakeStats(FALLBACK_RADIOS));
+      }
+
+      setConsultationCount((prev) => prev + 1);
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingStats(false);
+        setFetchProgress('');
+      }
+    }
   };
 
   const openStatsModal = () => {
     setMobileMenuOpen(false);
     setStatsSearch('');
-    generateFakeStats();
     setStatsModalOpen(true);
+    void consultFakeStats({ forceRefreshApi: false });
+  };
+
+  const closeStatsModal = () => {
+    abortControllerRef.current?.abort();
+    setStatsModalOpen(false);
   };
 
   useEffect(() => {
     if (!statsModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStatsModalOpen(false);
+      if (e.key === 'Escape') closeStatsModal();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [statsModalOpen]);
+
+  useEffect(() => {
+    return () => abortControllerRef.current?.abort();
+  }, []);
 
   const filteredStats = useMemo(() => {
     const term = statsSearch.trim().toLowerCase();
@@ -117,10 +307,12 @@ const Header: React.FC = () => {
       ? radioStats.filter(
           (r) =>
             r.name.toLowerCase().includes(term) ||
-            (r.country && r.country.toLowerCase().includes(term)) ||
-            (r.genre && r.genre.toLowerCase().includes(term))
+            r.country.toLowerCase().includes(term) ||
+            r.genre.toLowerCase().includes(term)
         )
       : radioStats;
+
+    if (sortBy === 'random') return list;
 
     return [...list].sort((a, b) =>
       sortBy === 'accesses' ? b.accesses - a.accesses : b.totalMinutes - a.totalMinutes
@@ -430,7 +622,7 @@ const Header: React.FC = () => {
       {statsModalOpen && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
-          onClick={() => setStatsModalOpen(false)}
+          onClick={closeStatsModal}
         >
           <div
             className="w-full max-w-5xl max-h-[88vh] bg-[#0f172a] border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-white"
@@ -447,7 +639,7 @@ const Header: React.FC = () => {
                     Estatística das Rádios
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Simulação aleatória (1.000 a 50.000 acessos por consulta)
+                    Consulta #{consultationCount} · {statsSource} · Máx. {BATCH_LIMIT} rádios · 1.000–50.000 acessos
                   </p>
                 </div>
               </div>
@@ -455,15 +647,25 @@ const Header: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={generateFakeStats}
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors"
+                  disabled={loadingStats}
+                  onClick={() => void consultFakeStats({ forceRefreshApi: false })}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors"
                 >
-                  <RefreshCw size={15} />
-                  <span>Atualizar estatísticas</span>
+                  <Shuffle size={15} />
+                  <span>Sortear de novo</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStatsModalOpen(false)}
+                  disabled={loadingStats}
+                  onClick={() => void consultFakeStats({ forceRefreshApi: true })}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors"
+                >
+                  <RefreshCw size={15} className={loadingStats ? 'animate-spin' : ''} />
+                  <span>Rebuscar API</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={closeStatsModal}
                   className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
                   aria-label="Fechar popup de estatísticas"
                 >
@@ -497,31 +699,57 @@ const Header: React.FC = () => {
               <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5">
                 <div className="flex items-center gap-2 text-xs text-slate-400 font-semibold">
                   <Radio size={15} className="text-amber-400" />
-                  <span>Rádios Consultadas / Média</span>
+                  <span>Amostra / Média</span>
                 </div>
                 <div className="text-xl font-black mt-1 text-amber-300">
-                  {radioStats.length} rádios · {summary.avgMinutes} min
+                  {radioStats.length.toLocaleString('pt-BR')} rádios · {summary.avgMinutes} min
                 </div>
               </div>
             </div>
 
-            {/* Busca e Ordenação */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/10">
-              <div className="relative flex-1 min-w-[220px]">
-                <Search
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="text"
-                  value={statsSearch}
-                  onChange={(e) => setStatsSearch(e.target.value)}
-                  placeholder="Filtrar rádio, país ou estilo..."
-                  className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                />
+            {/* Busca Simplificada na API + Filtro Local + Ordenação */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void consultFakeStats({ simplifiedName: statsSearch });
+              }}
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/10"
+            >
+              <div className="flex flex-1 min-w-[240px] gap-2">
+                <div className="relative flex-1">
+                  <Search
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={statsSearch}
+                    onChange={(e) => setStatsSearch(e.target.value)}
+                    placeholder="Buscar rádio na API (nome simplificado)..."
+                    className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loadingStats}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+                >
+                  Buscar na API
+                </button>
               </div>
 
               <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSortBy('random')}
+                  className={`px-3 py-2 rounded-xl font-bold border transition-colors ${
+                    sortBy === 'random'
+                      ? 'bg-amber-600 border-amber-500 text-white'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  Aleatório
+                </button>
                 <button
                   type="button"
                   onClick={() => setSortBy('accesses')}
@@ -545,49 +773,58 @@ const Header: React.FC = () => {
                   Maior tempo ouvido
                 </button>
               </div>
-            </div>
+            </form>
 
             {/* Tabela */}
             <div className="overflow-y-auto flex-1 px-5 py-3">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="sticky top-0 bg-[#0f172a] text-slate-400 text-xs uppercase border-b border-white/10">
-                  <tr>
-                    <th className="py-2.5 pr-3">#</th>
-                    <th className="py-2.5 px-3">Rádio</th>
-                    <th className="py-2.5 px-3 hidden sm:table-cell">País / Estilo</th>
-                    <th className="py-2.5 px-3 text-right">Acessos</th>
-                    <th className="py-2.5 px-3 text-right">Tempo Ouvido</th>
-                    <th className="py-2.5 pl-3 text-right hidden md:table-cell">Média/Ouvinte</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {filteredStats.map((radio, index) => (
-                    <tr key={radio.id} className="hover:bg-white/5 transition-colors">
-                      <td className="py-3 pr-3 font-bold text-slate-500">{index + 1}</td>
-                      <td className="py-3 px-3 font-bold text-white">{radio.name}</td>
-                      <td className="py-3 px-3 text-slate-400 hidden sm:table-cell">
-                        {radio.country} · {radio.genre}
-                      </td>
-                      <td className="py-3 px-3 text-right font-extrabold text-blue-300">
-                        {radio.accesses.toLocaleString('pt-BR')}
-                      </td>
-                      <td className="py-3 px-3 text-right font-semibold text-emerald-300">
-                        {formatDuration(radio.totalMinutes)}
-                      </td>
-                      <td className="py-3 pl-3 text-right text-slate-300 hidden md:table-cell">
-                        {radio.avgMinutes} min
-                      </td>
-                    </tr>
-                  ))}
-                  {filteredStats.length === 0 && (
+              {loadingStats ? (
+                <div className="py-14 flex flex-col items-center justify-center gap-3 text-slate-300">
+                  <Loader2 size={28} className="animate-spin text-amber-400" />
+                  <p className="text-sm font-medium text-center">
+                    {fetchProgress || 'Consultando rádios na API e gerando estatísticas aleatórias...'}
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="sticky top-0 bg-[#0f172a] text-slate-400 text-xs uppercase border-b border-white/10">
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
-                        Nenhuma rádio encontrada para o filtro informado.
-                      </td>
+                      <th className="py-2.5 pr-3">#</th>
+                      <th className="py-2.5 px-3">Rádio</th>
+                      <th className="py-2.5 px-3 hidden sm:table-cell">País / Estilo</th>
+                      <th className="py-2.5 px-3 text-right">Acessos</th>
+                      <th className="py-2.5 px-3 text-right">Tempo Ouvido</th>
+                      <th className="py-2.5 pl-3 text-right hidden md:table-cell">Média/Ouvinte</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {filteredStats.map((radio, index) => (
+                      <tr key={radio.id} className="hover:bg-white/5 transition-colors">
+                        <td className="py-3 pr-3 font-bold text-slate-500">{index + 1}</td>
+                        <td className="py-3 px-3 font-bold text-white">{radio.name}</td>
+                        <td className="py-3 px-3 text-slate-400 hidden sm:table-cell">
+                          {radio.country} · {radio.genre}
+                        </td>
+                        <td className="py-3 px-3 text-right font-extrabold text-blue-300">
+                          {radio.accesses.toLocaleString('pt-BR')}
+                        </td>
+                        <td className="py-3 px-3 text-right font-semibold text-emerald-300">
+                          {formatDuration(radio.totalMinutes)}
+                        </td>
+                        <td className="py-3 pl-3 text-right text-slate-300 hidden md:table-cell">
+                          {radio.avgMinutes} min
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredStats.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                          Nenhuma rádio encontrada para o filtro informado.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
